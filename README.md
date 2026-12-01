@@ -38,10 +38,8 @@ Python 3.11 or 3.12 is supported on the verified scope below. The public distrib
 `adaptive-local`; it is not published to PyPI.
 
 ```bash
-# After the owner selects the new repository name, clone the URL shown on
-# that repository's GitHub page.
-git clone <approved-public-repository-url>
-cd <repository-directory>
+git clone https://github.com/Gheubj/adaptive-local.git
+cd adaptive-local
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -e '.[dev]'
