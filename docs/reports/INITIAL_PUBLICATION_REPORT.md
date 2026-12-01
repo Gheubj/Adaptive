@@ -42,11 +42,12 @@ repository's local email.
 
 ## 7. GitHub Repository and CI
 
-- Repository: <https://github.com/Gheubj/adaptive-local>
-- Visibility: **PRIVATE**.
+- Canonical repository: <https://github.com/Gheubj/Adaptive>
+- The initial private validation repository was `Gheubj/adaptive-local`; it is superseded by the
+  canonical repository after clean-history migration.
 - Default branch: `main`; Issues are enabled; approved description and topics are configured.
 - Validated code commit: `584bdc1b47204b43598727f242ff489a02974d66`.
-- GitHub Actions CI: <https://github.com/Gheubj/adaptive-local/actions/runs/46756704702>
+- Initial GitHub Actions CI: <https://github.com/Gheubj/adaptive-local/actions/runs/46756704702>
 - Python 3.11 and Python 3.12 both passed Ruff, formatting, tests with coverage, non-isolated
   wheel/sdist build, clean wheel installation, and CLI help smoke test.
 
@@ -58,11 +59,10 @@ was not started. The source AdaptiveAI repository and its `planning/` directory 
 
 ## 9. Publication Gate and Owner Approval
 
-All required private-repository, security, packaging, documentation, and CI gates passed. The
-repository must remain private until the owner separately approves making it public.
+All required security, packaging, documentation, and CI gates passed before the owner-approved
+public migration. The canonical repository must repeat CI after its default branch is replaced.
 
 ## 10. Next Step
 
-Review the private repository and CI run, then explicitly authorize the visibility change if a
-public release is desired. Do not create a release, tag, or PyPI package as part of that step
+Review the canonical repository's post-migration CI. Do not create a release, tag, or PyPI package
 unless separately authorized.
