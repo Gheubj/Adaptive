@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "artifacts": [
+    {
+      "schema_version": "1.0",
+      "artifact_id": "llamacpp-a300a9c-linux-x86_64-cpu-local",
+      "runtime_name": "llama.cpp",
+      "runtime_version": "1.0.0-dev-build-1",
+      "upstream_commit": "a300a9c33462f23d9d61e951650d249486f2b0f6",
+      "source_url": "https://github.com/ggml-org/llama.cpp/tree/a300a9c33462f23d9d61e951650d249486f2b0f6",
+      "artifact_origin": "locally_built_from_pinned_source",
+      "platform": "linux",
+      "architecture": "x86_64",
+      "compute_backend": "cpu",
+      "cpu_requirements": [],
+      "gpu_requirements": [],
+      "driver_requirements": [],
+      "archive_format": "tar.gz",
+      "archive_size": 8729109,
+      "sha256": "9da442dba8d059824a1edc157b7ae7f71e75c37ee183ffa0312f977acfddb723",
+      "checksum_source": "Adaptive Phase 3 local archive of the validated pinned source build; integrity evidence, not upstream authenticity",
+      "executable_path": "bin/llama-server",
+      "executable_sha256": "3a7ed1635fdec807020093daccbf02f1d0c6d5d9218fa9f23e3289c1facf3b7f",
+      "license": "MIT",
+      "dependencies": ["glibc", "libstdc++", "libgomp", "OpenSSL 3"],
+      "validation_status": "verified",
+      "release_channel": "pinned"
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+from adaptive_local.errors import ModelNotFoundError
+
+
+@dataclass(frozen=True)
+class LocalModel:
+    model_id: str
+    path: Path
+    family: str = "unknown"
+    parameters: int | None = None
+    quantization: str = "unknown"
+    license: str = "unknown"
+    context_length: int | None = None
+    file_sha256: str | None = None
+
+
+@dataclass(frozen=True)
+class ModelStatus:
+    model: LocalModel
+    available: bool
+    hash_valid: bool | None
+    message: str
+
+
+class ModelRegistry:
+    def __init__(self, models: tuple[LocalModel, ...], source: Path | None = None):
+        ids = [item.model_id for item in models]
+        if len(ids) != len(set(ids)):
+            raise ValueError("model registry contains duplicate model_id values")
+        self.source = source
+        self._models = {item.model_id: item for item in models}
+
+    @classmethod
+    def load(cls, path: Path) -> ModelRegistry:
+        if not path.is_file():
+            raise FileNotFoundError(f"model registry not found: {path}")
+        payload = json.loads(path.read_text())
+        models = tuple(
+            LocalModel(**{**row, "path": Path(row["path"])}) for row in payload.get("models", [])
+        )
+        return cls(models, path)
+
+    def models(self) -> tuple[LocalModel, ...]:
+        return tuple(self._models.values())
+
+    def resolve(self, identifier: str) -> LocalModel:
+        if identifier in self._models:
+            return self._models[identifier]
+        path = Path(identifier).expanduser()
+        if path.suffix.lower() == ".gguf":
+            return LocalModel(model_id=path.stem, path=path)
+        raise ModelNotFoundError(
+            f"model not found in registry and is not a GGUF path: {identifier}"
+        )
+
+    def inspect(self, verify_hash: bool = False) -> tuple[ModelStatus, ...]:
+        result = []
+        for model in self.models():
+            available = model.path.is_file()
+            valid = None
+            message = "available" if available else f"missing model file: {model.path}"
+            if available and verify_hash and model.file_sha256:
+                with model.path.open("rb") as stream:
+                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                valid = digest == model.file_sha256
+                message = "available; hash valid" if valid else "hash mismatch"
+            result.append(ModelStatus(model, available, valid, message))
+        return tuple(result)

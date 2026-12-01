@@ -1,0 +1,380 @@
+# Public File Manifest
+
+Source commit: `db16568e45dd907be2807546d382bfc40637046c`
+
+This manifest records the export decision for every source-tracked file. Files under `research/` and `docs/reports/artifacts/` are intentionally excluded. All other source-tracked files are included, except that generated publication records listed below are added to the clean snapshot.
+
+## Included source-tracked files
+
+- `.github/ISSUE_TEMPLATE/benchmark_report.yml`
+- `.github/ISSUE_TEMPLATE/bug_report.yml`
+- `.github/ISSUE_TEMPLATE/feature_request.yml`
+- `.github/ISSUE_TEMPLATE/hardware_compatibility.yml`
+- `.github/PULL_REQUEST_TEMPLATE.md`
+- `.github/workflows/ci.yml`
+- `.gitignore`
+- `AGENTS.md`
+- `ARCHITECTURE.md`
+- `AUDIT.md`
+- `AUTOTUNE_PROTOCOL.md`
+- `BACKLOG.md`
+- `BENCHMARK_PROTOCOL.md`
+- `CAPABILITY_REGISTRY.md`
+- `CHANGELOG.md`
+- `CITATION.cff`
+- `CODE_OF_CONDUCT.md`
+- `CONTRIBUTING.md`
+- `DECISIONS.md`
+- `HARDWARE_BENCHMARK_PROTOCOL.md`
+- `HARDWARE_SPEC.md`
+- `LICENSE`
+- `MASTER_ROADMAP.md`
+- `MIGRATION.md`
+- `OPTIMIZER_SPEC.md`
+- `PROFILE_SCHEMA.md`
+- `PROGRESS.md`
+- `PUBLICATION_AUDIT.md`
+- `README.md`
+- `RELEASE_CHECKLIST.md`
+- `RELEASE_NOTES_0.3.md`
+- `RUNTIME_ARTIFACT_SPEC.md`
+- `RUNTIME_INSTALLATION.md`
+- `RUNTIME_SPEC.md`
+- `SEARCH_SPACE.md`
+- `SECURITY.md`
+- `THIRD_PARTY_NOTICES.md`
+- `adaptive.example.toml`
+- `data/local_model_registry.json`
+- `docs/.gitkeep`
+- `docs/HARDWARE_SCHEMA.md`
+- `docs/examples/hardware_profile.example.json`
+- `docs/examples/resource_snapshot.example.json`
+- `docs/reports/PHASE_00_REPORT.md`
+- `docs/reports/PHASE_01_REPORT.md`
+- `docs/reports/PHASE_02_REPORT.md`
+- `docs/reports/PHASE_03_REPORT.md`
+- `docs/reports/PHASE_04_CLOSURE.md`
+- `docs/reports/PHASE_04_FINAL_VALIDATION.md`
+- `docs/reports/PHASE_04_REPORT.md`
+- `docs/reports/PUBLICATION_READINESS_REPORT.md`
+- `pyproject.toml`
+- `scripts/audit_phase4_quality.py`
+- `scripts/run_phase4_closure_sanity.py`
+- `scripts/run_phase4_experiments.py`
+- `scripts/run_phase4_final_quality.py`
+- `scripts/run_phase4_final_validation.py`
+- `scripts/validate_phase3_failures.py`
+- `scripts/validate_phase3_integrity.py`
+- `scripts/validate_phase3_offline.py`
+- `scripts/validate_phase3_runtime.py`
+- `src/adaptive_local/__init__.py`
+- `src/adaptive_local/benchmark/__init__.py`
+- `src/adaptive_local/benchmark/comparison.py`
+- `src/adaptive_local/benchmark/quality.py`
+- `src/adaptive_local/benchmark/reporting.py`
+- `src/adaptive_local/benchmark/runner.py`
+- `src/adaptive_local/benchmark/sampling.py`
+- `src/adaptive_local/benchmark/schemas.py`
+- `src/adaptive_local/benchmark/sentinel.py`
+- `src/adaptive_local/benchmark/statistics.py`
+- `src/adaptive_local/benchmark/storage.py`
+- `src/adaptive_local/benchmark/workloads.py`
+- `src/adaptive_local/cli/__init__.py`
+- `src/adaptive_local/cli/__main__.py`
+- `src/adaptive_local/cli/main.py`
+- `src/adaptive_local/config/__init__.py`
+- `src/adaptive_local/config/settings.py`
+- `src/adaptive_local/core/__init__.py`
+- `src/adaptive_local/diagnostics/__init__.py`
+- `src/adaptive_local/diagnostics/doctor.py`
+- `src/adaptive_local/errors.py`
+- `src/adaptive_local/hardware/__init__.py`
+- `src/adaptive_local/hardware/benchmarks.py`
+- `src/adaptive_local/hardware/cache.py`
+- `src/adaptive_local/hardware/capabilities.py`
+- `src/adaptive_local/hardware/collectors.py`
+- `src/adaptive_local/hardware/inspect.py`
+- `src/adaptive_local/hardware/schemas.py`
+- `src/adaptive_local/models/__init__.py`
+- `src/adaptive_local/models/gguf.py`
+- `src/adaptive_local/models/registry.py`
+- `src/adaptive_local/optimization/__init__.py`
+- `src/adaptive_local/optimization/autotune/__init__.py`
+- `src/adaptive_local/optimization/autotune/budgets.py`
+- `src/adaptive_local/optimization/autotune/cache.py`
+- `src/adaptive_local/optimization/autotune/constraints.py`
+- `src/adaptive_local/optimization/autotune/controller.py`
+- `src/adaptive_local/optimization/autotune/evaluator.py`
+- `src/adaptive_local/optimization/autotune/explanation.py`
+- `src/adaptive_local/optimization/autotune/objective.py`
+- `src/adaptive_local/optimization/autotune/pareto.py`
+- `src/adaptive_local/optimization/autotune/schemas.py`
+- `src/adaptive_local/optimization/autotune/search_space.py`
+- `src/adaptive_local/optimization/autotune/strategies/__init__.py`
+- `src/adaptive_local/optimization/autotune/strategies/heuristic.py`
+- `src/adaptive_local/optimization/autotune/strategies/random_search.py`
+- `src/adaptive_local/optimization/autotune/strategies/successive_halving.py`
+- `src/adaptive_local/optimization/autotune/strategies/tpe.py`
+- `src/adaptive_local/optimization/autotune/validation.py`
+- `src/adaptive_local/runtimes/__init__.py`
+- `src/adaptive_local/runtimes/artifacts.py`
+- `src/adaptive_local/runtimes/base.py`
+- `src/adaptive_local/runtimes/cache.py`
+- `src/adaptive_local/runtimes/catalog.json`
+- `src/adaptive_local/runtimes/compatibility.py`
+- `src/adaptive_local/runtimes/errors.py`
+- `src/adaptive_local/runtimes/installer.py`
+- `src/adaptive_local/runtimes/lifecycle.py`
+- `src/adaptive_local/runtimes/llamacpp/__init__.py`
+- `src/adaptive_local/runtimes/llamacpp/adapter.py`
+- `src/adaptive_local/runtimes/manager.py`
+- `src/adaptive_local/runtimes/registry.py`
+- `src/adaptive_local/runtimes/schemas.py`
+- `tests/fixtures/lscpu_x86_64.json`
+- `tests/fixtures/macos_system_profiler.json`
+- `tests/fixtures/nvidia_smi_multi_gpu.csv`
+- `tests/fixtures/windows_cim_gpu.json`
+- `tests/test_autotune.py`
+- `tests/test_benchmark_engine.py`
+- `tests/test_capabilities.py`
+- `tests/test_cli.py`
+- `tests/test_config.py`
+- `tests/test_hardware.py`
+- `tests/test_hardware_benchmarks.py`
+- `tests/test_hardware_cache.py`
+- `tests/test_hardware_collectors.py`
+- `tests/test_hardware_schema.py`
+- `tests/test_models.py`
+- `tests/test_quality_evaluators.py`
+- `tests/test_runtime.py`
+- `tests/test_runtime_management.py`
+
+## Generated publication records
+
+- `docs/reports/INITIAL_PUBLICATION_REPORT.md` — publication checkpoint report.
+- `docs/reports/PUBLIC_FILE_MANIFEST.md` — this source/export manifest.
+- `docs/reports/PUBLIC_FILE_SHA256SUMS` — SHA-256 inventory of the public snapshot.
+
+## Excluded source-tracked files
+
+- `docs/reports/artifacts/phase01_hardware_benchmarks.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/extended-20261201T085705Z-62f060db/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/extended-20261201T085705Z-62f060db/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/extended-20261201T085705Z-62f060db/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/extended-20261201T085705Z-62f060db/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/extended-20261201T085705Z-62f060db/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/extended-20261201T085705Z-62f060db/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/extended-20261201T085705Z-62f060db/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/extended-20261201T085705Z-62f060db/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/extended-20261201T085705Z-62f060db/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/extended-20261201T085921Z-132b5928/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/extended-20261201T085921Z-132b5928/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/extended-20261201T085921Z-132b5928/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/extended-20261201T085921Z-132b5928/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/extended-20261201T085921Z-132b5928/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/extended-20261201T085921Z-132b5928/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/extended-20261201T085921Z-132b5928/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/extended-20261201T085921Z-132b5928/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/extended-20261201T085921Z-132b5928/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085314Z-aab0fff3/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085329Z-8743bcd8/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085329Z-8743bcd8/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085329Z-8743bcd8/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085329Z-8743bcd8/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085342Z-916b4e25/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085342Z-916b4e25/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085342Z-916b4e25/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085342Z-916b4e25/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085342Z-916b4e25/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085342Z-916b4e25/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085342Z-916b4e25/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085420Z-ede7eb67/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085420Z-ede7eb67/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085420Z-ede7eb67/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085420Z-ede7eb67/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085420Z-ede7eb67/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085420Z-ede7eb67/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085420Z-ede7eb67/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085420Z-ede7eb67/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085420Z-ede7eb67/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085737Z-f96dcd0b/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085737Z-f96dcd0b/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085737Z-f96dcd0b/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085737Z-f96dcd0b/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085737Z-f96dcd0b/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085737Z-f96dcd0b/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085737Z-f96dcd0b/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085737Z-f96dcd0b/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085737Z-f96dcd0b/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085826Z-8ace8f5c/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085826Z-8ace8f5c/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085826Z-8ace8f5c/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085826Z-8ace8f5c/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085826Z-8ace8f5c/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085826Z-8ace8f5c/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085826Z-8ace8f5c/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase02/quick-20261201T085826Z-8ace8f5c/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase03/benchmark/quick-20261201T092025Z-e861cfea/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase03/benchmark/quick-20261201T092025Z-e861cfea/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase03/benchmark/quick-20261201T092025Z-e861cfea/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase03/benchmark/quick-20261201T092025Z-e861cfea/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase03/benchmark/quick-20261201T092025Z-e861cfea/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase03/benchmark/quick-20261201T092025Z-e861cfea/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase03/benchmark/quick-20261201T092025Z-e861cfea/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase03/benchmark/quick-20261201T092025Z-e861cfea/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase03/benchmark/quick-20261201T092025Z-e861cfea/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase03/clean_install.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase03/failure_handling.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase03/integrity_rollback.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase03/offline_reuse.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase03/runtime_lifecycle.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/quality_audit.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/qwen2.5-0.5b-instruct-q4km/phase4-closure-sanity-20261201T185956Z-fa789d5b/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/qwen2.5-0.5b-instruct-q4km/phase4-closure-sanity-20261201T185956Z-fa789d5b/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/qwen2.5-0.5b-instruct-q4km/phase4-closure-sanity-20261201T185956Z-fa789d5b/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/qwen2.5-0.5b-instruct-q4km/phase4-closure-sanity-20261201T185956Z-fa789d5b/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/qwen2.5-0.5b-instruct-q4km/phase4-closure-sanity-20261201T190034Z-d02e38e1/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/qwen2.5-0.5b-instruct-q4km/phase4-closure-sanity-20261201T190034Z-d02e38e1/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/qwen2.5-0.5b-instruct-q4km/phase4-closure-sanity-20261201T190034Z-d02e38e1/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/qwen2.5-0.5b-instruct-q4km/phase4-closure-sanity-20261201T190034Z-d02e38e1/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/qwen2.5-0.5b-instruct-q4km/phase4-closure-sanity-20261201T190034Z-d02e38e1/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/qwen2.5-0.5b-instruct-q4km/phase4-closure-sanity-20261201T190034Z-d02e38e1/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/qwen2.5-0.5b-instruct-q4km/phase4-closure-sanity-20261201T190034Z-d02e38e1/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/qwen2.5-0.5b-instruct-q4km/phase4-closure-sanity-20261201T190034Z-d02e38e1/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/qwen2.5-0.5b-instruct-q4km/phase4-closure-sanity-20261201T190034Z-d02e38e1/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/smollm2-1.7b-instruct-q4km/phase4-closure-sanity-20261201T190056Z-a0a7d26b/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/smollm2-1.7b-instruct-q4km/phase4-closure-sanity-20261201T190056Z-a0a7d26b/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/smollm2-1.7b-instruct-q4km/phase4-closure-sanity-20261201T190056Z-a0a7d26b/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/smollm2-1.7b-instruct-q4km/phase4-closure-sanity-20261201T190056Z-a0a7d26b/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/smollm2-1.7b-instruct-q4km/phase4-closure-sanity-20261201T190056Z-a0a7d26b/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/smollm2-1.7b-instruct-q4km/phase4-closure-sanity-20261201T190056Z-a0a7d26b/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/smollm2-1.7b-instruct-q4km/phase4-closure-sanity-20261201T190056Z-a0a7d26b/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/smollm2-1.7b-instruct-q4km/phase4-closure-sanity-20261201T190056Z-a0a7d26b/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/runs/smollm2-1.7b-instruct-q4km/phase4-closure-sanity-20261201T190056Z-a0a7d26b/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/sanity_manifest.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/closure/sanity_summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/derived_decisions.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/confirmatory_manifest.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/confirmatory_summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality-qwen2.5-0.5b-instruct-q4km/phase4-final-quality-20261201T182403Z-9db5eebb/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality-qwen2.5-0.5b-instruct-q4km/phase4-final-quality-20261201T182403Z-9db5eebb/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality-qwen2.5-0.5b-instruct-q4km/phase4-final-quality-20261201T182403Z-9db5eebb/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality-qwen2.5-0.5b-instruct-q4km/phase4-final-quality-20261201T182403Z-9db5eebb/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality-qwen2.5-0.5b-instruct-q4km/phase4-final-quality-20261201T182403Z-9db5eebb/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality-qwen2.5-0.5b-instruct-q4km/phase4-final-quality-20261201T182403Z-9db5eebb/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality-qwen2.5-0.5b-instruct-q4km/phase4-final-quality-20261201T182403Z-9db5eebb/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality-qwen2.5-0.5b-instruct-q4km/phase4-final-quality-20261201T182403Z-9db5eebb/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality-qwen2.5-0.5b-instruct-q4km/phase4-final-quality-20261201T182403Z-9db5eebb/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality-smollm2-1.7b-instruct-q4km/phase4-final-quality-20261201T182634Z-31ea9ce5/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality-smollm2-1.7b-instruct-q4km/phase4-final-quality-20261201T182634Z-31ea9ce5/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality-smollm2-1.7b-instruct-q4km/phase4-final-quality-20261201T182634Z-31ea9ce5/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality-smollm2-1.7b-instruct-q4km/phase4-final-quality-20261201T182634Z-31ea9ce5/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality-smollm2-1.7b-instruct-q4km/phase4-final-quality-20261201T182634Z-31ea9ce5/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality-smollm2-1.7b-instruct-q4km/phase4-final-quality-20261201T182634Z-31ea9ce5/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality-smollm2-1.7b-instruct-q4km/phase4-final-quality-20261201T182634Z-31ea9ce5/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality-smollm2-1.7b-instruct-q4km/phase4-final-quality-20261201T182634Z-31ea9ce5/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality-smollm2-1.7b-instruct-q4km/phase4-final-quality-20261201T182634Z-31ea9ce5/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality_manifest.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/quality_summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/qwen2.5-0.5b-instruct-q4km/phase4-final-confirmatory-20261201T144403Z-535c2d56/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/qwen2.5-0.5b-instruct-q4km/phase4-final-confirmatory-20261201T144403Z-535c2d56/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/qwen2.5-0.5b-instruct-q4km/phase4-final-confirmatory-20261201T144403Z-535c2d56/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/qwen2.5-0.5b-instruct-q4km/phase4-final-confirmatory-20261201T144403Z-535c2d56/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/qwen2.5-0.5b-instruct-q4km/phase4-final-confirmatory-20261201T144403Z-535c2d56/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/qwen2.5-0.5b-instruct-q4km/phase4-final-confirmatory-20261201T144403Z-535c2d56/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/qwen2.5-0.5b-instruct-q4km/phase4-final-confirmatory-20261201T144403Z-535c2d56/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/qwen2.5-0.5b-instruct-q4km/phase4-final-confirmatory-20261201T144403Z-535c2d56/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/qwen2.5-0.5b-instruct-q4km/phase4-final-confirmatory-20261201T144403Z-535c2d56/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/smollm2-1.7b-instruct-q4km/phase4-final-confirmatory-20261201T145003Z-76abff54/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/smollm2-1.7b-instruct-q4km/phase4-final-confirmatory-20261201T145003Z-76abff54/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/smollm2-1.7b-instruct-q4km/phase4-final-confirmatory-20261201T145003Z-76abff54/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/smollm2-1.7b-instruct-q4km/phase4-final-confirmatory-20261201T145003Z-76abff54/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/smollm2-1.7b-instruct-q4km/phase4-final-confirmatory-20261201T145003Z-76abff54/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/smollm2-1.7b-instruct-q4km/phase4-final-confirmatory-20261201T145003Z-76abff54/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/smollm2-1.7b-instruct-q4km/phase4-final-confirmatory-20261201T145003Z-76abff54/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/smollm2-1.7b-instruct-q4km/phase4-final-confirmatory-20261201T145003Z-76abff54/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/final-validation/smollm2-1.7b-instruct-q4km/phase4-final-confirmatory-20261201T145003Z-76abff54/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-independent-validation/frozen-independent-validation-20261201T142002Z-c9b77570/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-independent-validation/frozen-independent-validation-20261201T142002Z-c9b77570/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-independent-validation/frozen-independent-validation-20261201T142002Z-c9b77570/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-independent-validation/frozen-independent-validation-20261201T142002Z-c9b77570/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-independent-validation/frozen-independent-validation-20261201T142002Z-c9b77570/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-independent-validation/frozen-independent-validation-20261201T142002Z-c9b77570/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-independent-validation/frozen-independent-validation-20261201T142002Z-c9b77570/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-independent-validation/frozen-independent-validation-20261201T142002Z-c9b77570/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-independent-validation/frozen-independent-validation-20261201T142002Z-c9b77570/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-quality/frozen-quality-20261201T142821Z-75613ee8/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-quality/frozen-quality-20261201T142821Z-75613ee8/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-quality/frozen-quality-20261201T142821Z-75613ee8/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-quality/frozen-quality-20261201T142821Z-75613ee8/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-quality/frozen-quality-20261201T142821Z-75613ee8/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-quality/frozen-quality-20261201T142821Z-75613ee8/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-quality/frozen-quality-20261201T142821Z-75613ee8/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-quality/frozen-quality-20261201T142821Z-75613ee8/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-quality/frozen-quality-20261201T142821Z-75613ee8/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-second-model/frozen-second-model-20261201T142904Z-cde69c65/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-second-model/frozen-second-model-20261201T142904Z-cde69c65/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-second-model/frozen-second-model-20261201T142904Z-cde69c65/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-second-model/frozen-second-model-20261201T142904Z-cde69c65/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-second-model/frozen-second-model-20261201T142904Z-cde69c65/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-second-model/frozen-second-model-20261201T142904Z-cde69c65/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-second-model/frozen-second-model-20261201T142904Z-cde69c65/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-second-model/frozen-second-model-20261201T142904Z-cde69c65/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-second-model/frozen-second-model-20261201T142904Z-cde69c65/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-workload-sensitivity/frozen-workload-sensitivity-20261201T142517Z-db1ee740/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-workload-sensitivity/frozen-workload-sensitivity-20261201T142517Z-db1ee740/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-workload-sensitivity/frozen-workload-sensitivity-20261201T142517Z-db1ee740/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-workload-sensitivity/frozen-workload-sensitivity-20261201T142517Z-db1ee740/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-workload-sensitivity/frozen-workload-sensitivity-20261201T142517Z-db1ee740/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-workload-sensitivity/frozen-workload-sensitivity-20261201T142517Z-db1ee740/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-workload-sensitivity/frozen-workload-sensitivity-20261201T142517Z-db1ee740/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-workload-sensitivity/frozen-workload-sensitivity-20261201T142517Z-db1ee740/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/frozen-workload-sensitivity/frozen-workload-sensitivity-20261201T142517Z-db1ee740/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen-resumed/phase4_experiment_summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen/frozen-independent-validation/frozen-independent-validation-20261201T141200Z-0f05bbd1/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen/frozen-independent-validation/frozen-independent-validation-20261201T141200Z-0f05bbd1/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen/frozen-independent-validation/frozen-independent-validation-20261201T141200Z-0f05bbd1/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen/frozen-independent-validation/frozen-independent-validation-20261201T141200Z-0f05bbd1/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen/frozen-independent-validation/frozen-independent-validation-20261201T141200Z-0f05bbd1/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen/frozen-independent-validation/frozen-independent-validation-20261201T141200Z-0f05bbd1/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen/frozen-independent-validation/frozen-independent-validation-20261201T141200Z-0f05bbd1/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen/frozen-search/frozen-search-20261201T140905Z-993375f4/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen/frozen-search/frozen-search-20261201T140905Z-993375f4/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen/frozen-search/frozen-search-20261201T140905Z-993375f4/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen/frozen-search/frozen-search-20261201T140905Z-993375f4/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen/frozen-search/frozen-search-20261201T140905Z-993375f4/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen/frozen-search/frozen-search-20261201T140905Z-993375f4/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen/frozen-search/frozen-search-20261201T140905Z-993375f4/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen/frozen-search/frozen-search-20261201T140905Z-993375f4/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen/frozen-search/frozen-search-20261201T140905Z-993375f4/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/frozen_experiment_manifest.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/baseline-search/baseline-search-20261201T140421Z-aef979c0/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/baseline-search/baseline-search-20261201T140421Z-aef979c0/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/baseline-search/baseline-search-20261201T140421Z-aef979c0/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/baseline-search/baseline-search-20261201T140421Z-aef979c0/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/baseline-search/baseline-search-20261201T140421Z-aef979c0/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/baseline-search/baseline-search-20261201T140421Z-aef979c0/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/baseline-search/baseline-search-20261201T140421Z-aef979c0/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/baseline-search/baseline-search-20261201T140421Z-aef979c0/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/baseline-search/baseline-search-20261201T140421Z-aef979c0/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/heuristic-search/heuristic-search-20261201T140428Z-25582020/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/heuristic-search/heuristic-search-20261201T140428Z-25582020/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/heuristic-search/heuristic-search-20261201T140428Z-25582020/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/heuristic-search/heuristic-search-20261201T140428Z-25582020/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/heuristic-search/heuristic-search-20261201T140428Z-25582020/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/heuristic-search/heuristic-search-20261201T140428Z-25582020/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/heuristic-search/heuristic-search-20261201T140428Z-25582020/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/heuristic-search/heuristic-search-20261201T140428Z-25582020/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/heuristic-search/heuristic-search-20261201T140428Z-25582020/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/independent-validation/independent-validation-20261201T140453Z-0c17b408/configurations.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/independent-validation/independent-validation-20261201T140453Z-0c17b408/environment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/independent-validation/independent-validation-20261201T140453Z-0c17b408/experiment.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/independent-validation/independent-validation-20261201T140453Z-0c17b408/quality_results.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/independent-validation/independent-validation-20261201T140453Z-0c17b408/report.md` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/independent-validation/independent-validation-20261201T140453Z-0c17b408/resource_samples.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/independent-validation/independent-validation-20261201T140453Z-0c17b408/runs.jsonl` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/independent-validation/independent-validation-20261201T140453Z-0c17b408/summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/independent-validation/independent-validation-20261201T140453Z-0c17b408/workloads.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/search_space.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `docs/reports/artifacts/phase04/quick_controller/tune_summary.json` — raw experiment artifact; excluded to avoid publishing local paths, environment samples, or unapproved raw evidence.
+- `research/README.md` — legacy research material outside the approved public Adaptive scope.

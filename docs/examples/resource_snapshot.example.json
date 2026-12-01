@@ -1,0 +1,16 @@
+{
+  "measured_at": "2026-12-01T08:19:30.959166Z",
+  "available_ram_bytes": 3115548672,
+  "used_ram_bytes": 12342943744,
+  "swap_used_bytes": 4294848512,
+  "cpu_utilization_percent": 16.5,
+  "cpu_current_frequency_hz": 2988501333,
+  "cpu_temperature_celsius": 66.1,
+  "thermal_throttling": null,
+  "gpu_metrics": [],
+  "ac_power": false,
+  "battery_percent": 67.4,
+  "evidence": [
+    {"kind": "system_api", "source": "psutil", "detail": null}
+  ]
+}

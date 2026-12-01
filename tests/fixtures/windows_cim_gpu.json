@@ -1,0 +1,8 @@
+[
+  {
+    "Name": "Synthetic Windows GPU fixture",
+    "PNPDeviceID": "PCI\\VEN_1234&DEV_5678",
+    "AdapterRAM": null,
+    "DriverVersion": "fixture-only"
+  }
+]

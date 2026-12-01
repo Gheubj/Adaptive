@@ -1,0 +1,117 @@
+from unittest.mock import Mock
+
+import pytest
+
+from adaptive_local.errors import InferenceTimeoutError, RuntimeCrashedError
+from adaptive_local.models import LocalModel
+from adaptive_local.runtimes.base import GenerationRequest
+from adaptive_local.runtimes.llamacpp import LlamaCppAdapter
+from adaptive_local.runtimes.schemas import LifecycleState
+
+
+class Response:
+    status_code = 200
+
+    def json(self):
+        return {
+            "choices": [{"message": {"content": "ok"}}],
+            "usage": {"prompt_tokens": 2, "completion_tokens": 1},
+            "timings": {"predicted_per_second": 10.0},
+        }
+
+
+class StreamResponse:
+    status_code = 200
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return None
+
+    def iter_lines(self):
+        yield 'data: {"choices":[{"delta":{"content":"o"}}]}'
+        yield 'data: {"choices":[{"delta":{"content":"k"}}]}'
+        yield "data: [DONE]"
+
+
+def setup_runtime(tmp_path):
+    executable = tmp_path / "llama-server"
+    executable.write_text("binary")
+    executable.chmod(0o755)
+    model_path = tmp_path / "model.gguf"
+    model_path.write_text("weights")
+    return LlamaCppAdapter(executable), LocalModel("model", model_path)
+
+
+def test_runtime_validate_metadata_and_generate(tmp_path, monkeypatch):
+    runtime, model = setup_runtime(tmp_path)
+    process = Mock()
+    process.poll.return_value = None
+    monkeypatch.setattr("subprocess.Popen", lambda *args, **kwargs: process)
+    monkeypatch.setattr(
+        "adaptive_local.runtimes.llamacpp.adapter._free_loopback_port", lambda: 18080
+    )
+    monkeypatch.setattr("httpx.get", lambda *args, **kwargs: Response())
+    monkeypatch.setattr("httpx.post", lambda *args, **kwargs: Response())
+    runtime.load(model)
+    result = runtime.generate(GenerationRequest("hello"))
+    assert result.text == "ok"
+    assert result.generated_tokens == 1
+    monkeypatch.setattr("httpx.stream", lambda *args, **kwargs: StreamResponse())
+    assert "".join(runtime.stream(GenerationRequest("hello"))) == "ok"
+    runtime.unload()
+    process.terminate.assert_called_once()
+
+
+def test_runtime_reports_crash_during_load(tmp_path, monkeypatch):
+    runtime, model = setup_runtime(tmp_path)
+    process = Mock()
+    process.poll.return_value = 2
+    process.stderr.read.return_value = "bad model"
+    monkeypatch.setattr("subprocess.Popen", lambda *args, **kwargs: process)
+    monkeypatch.setattr(
+        "adaptive_local.runtimes.llamacpp.adapter._free_loopback_port", lambda: 18080
+    )
+    with pytest.raises(RuntimeCrashedError, match="bad model"):
+        runtime.load(model)
+
+
+def test_runtime_load_timeout_cleans_up(tmp_path, monkeypatch):
+    runtime, model = setup_runtime(tmp_path)
+    runtime.load_timeout_seconds = 0.001
+    process = Mock()
+    process.poll.return_value = None
+    monkeypatch.setattr("subprocess.Popen", lambda *args, **kwargs: process)
+    monkeypatch.setattr(
+        "adaptive_local.runtimes.llamacpp.adapter._free_loopback_port", lambda: 18080
+    )
+
+    def unavailable(*args, **kwargs):
+        import httpx
+
+        raise httpx.ConnectError("not ready")
+
+    monkeypatch.setattr("httpx.get", unavailable)
+    with pytest.raises(InferenceTimeoutError):
+        runtime.load(model)
+    process.terminate.assert_called_once()
+
+
+def test_runtime_unload_recovers_after_unexpected_process_exit(tmp_path):
+    runtime, _model = setup_runtime(tmp_path)
+    process = Mock()
+    process.poll.return_value = 9
+    runtime.process = process
+    runtime.lifecycle.transition(LifecycleState.STARTING)
+    runtime.lifecycle.transition(LifecycleState.READY)
+    runtime.unload()
+    assert runtime.lifecycle.state == LifecycleState.STOPPED
+
+
+def test_runtime_unload_recovers_from_interrupted_start(tmp_path):
+    runtime, _model = setup_runtime(tmp_path)
+    runtime.lifecycle.transition(LifecycleState.STARTING)
+    runtime.unload()
+    assert runtime.lifecycle.state == LifecycleState.STOPPED
+    assert runtime.process is None

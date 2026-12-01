@@ -1,0 +1,9 @@
+{
+  "SPDisplaysDataType": [
+    {
+      "_name": "Synthetic Apple GPU fixture",
+      "sppci_model": "Synthetic Apple GPU fixture",
+      "spdisplays_vram_shared": "Unified Memory"
+    }
+  ]
+}

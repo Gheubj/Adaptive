@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import stat
+import tarfile
+import zipfile
+from pathlib import Path
+from urllib.parse import urlparse
+
+import httpx
+
+from adaptive_local.runtimes.errors import ArtifactIntegrityError, InstallationError
+from adaptive_local.runtimes.schemas import RuntimeArtifactManifest
+
+
+def sha256_file(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def verify_file(path: Path, expected_sha256: str, expected_size: int | None = None) -> None:
+    if not path.is_file():
+        raise ArtifactIntegrityError(f"artifact file is missing: {path}")
+    if expected_size is not None and path.stat().st_size != expected_size:
+        raise ArtifactIntegrityError("artifact size does not match the pinned manifest")
+    actual = sha256_file(path)
+    if actual != expected_sha256:
+        raise ArtifactIntegrityError(
+            "artifact SHA-256 does not match the pinned manifest",
+            context={"expected": expected_sha256, "actual": actual},
+        )
+
+
+def load_catalog(path: Path) -> tuple[RuntimeArtifactManifest, ...]:
+    body = json.loads(path.read_text())
+    return tuple(RuntimeArtifactManifest.model_validate(item) for item in body["artifacts"])
+
+
+def _target(root: Path, name: str) -> Path:
+    candidate = (root / name).resolve()
+    if candidate != root.resolve() and root.resolve() not in candidate.parents:
+        raise InstallationError(f"archive member escapes installation directory: {name}")
+    return candidate
+
+
+def safe_extract(archive: Path, destination: Path, maximum_bytes: int) -> None:
+    destination.mkdir(parents=True, exist_ok=False)
+    if archive.name.endswith(".tar.gz"):
+        with tarfile.open(archive, "r:gz") as bundle:
+            members = bundle.getmembers()
+            if sum(member.size for member in members) > maximum_bytes:
+                raise InstallationError("expanded archive exceeds the safety limit")
+            for member in members:
+                _target(destination, member.name)
+                if member.issym() or member.islnk():
+                    link = Path(member.linkname)
+                    if link.is_absolute() or ".." in link.parts:
+                        raise InstallationError("archive contains an unsafe link")
+            bundle.extractall(destination, filter="data")
+    elif archive.suffix == ".zip":
+        with zipfile.ZipFile(archive) as bundle:
+            if sum(item.file_size for item in bundle.infolist()) > maximum_bytes:
+                raise InstallationError("expanded archive exceeds the safety limit")
+            for item in bundle.infolist():
+                _target(destination, item.filename)
+                mode = item.external_attr >> 16
+                if mode and stat.S_ISLNK(mode):
+                    raise InstallationError("zip symbolic links are not allowed")
+            bundle.extractall(destination)
+    else:
+        raise InstallationError("unsupported archive format")
+
+
+def copy_verified_artifact(source: Path, target: Path, manifest: RuntimeArtifactManifest) -> Path:
+    verify_file(source, manifest.sha256, manifest.archive_size)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_suffix(target.suffix + ".partial")
+    with source.open("rb") as reader, temporary.open("xb") as writer:
+        shutil.copyfileobj(reader, writer, length=1024 * 1024)
+        writer.flush()
+        os.fsync(writer.fileno())
+    verify_file(temporary, manifest.sha256, manifest.archive_size)
+    os.replace(temporary, target)
+    return target
+
+
+def download_verified_artifact(
+    manifest: RuntimeArtifactManifest,
+    target: Path,
+    *,
+    approved: bool,
+    client: httpx.Client | None = None,
+) -> Path:
+    """Download a pinned artifact without redirects, then verify size and digest."""
+    if not approved:
+        raise InstallationError("artifact download requires explicit user approval")
+    if manifest.download_url is None:
+        raise InstallationError("this artifact has no verified network download URL")
+    url = str(manifest.download_url)
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise InstallationError("runtime artifacts may only be downloaded over HTTPS")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(target.parent).free < manifest.archive_size * 2:
+        raise InstallationError("insufficient free disk space for verified download")
+    partial = target.with_suffix(target.suffix + ".partial")
+    partial.unlink(missing_ok=True)
+    owns_client = client is None
+    session = client or httpx.Client(
+        timeout=httpx.Timeout(connect=10, read=120, write=30, pool=10),
+        follow_redirects=False,
+    )
+    try:
+        with session.stream("GET", url) as response:
+            if 300 <= response.status_code < 400:
+                raise InstallationError("artifact download redirect was rejected")
+            response.raise_for_status()
+            received = 0
+            with partial.open("xb") as stream:
+                for chunk in response.iter_bytes(1024 * 1024):
+                    received += len(chunk)
+                    if received > manifest.archive_size:
+                        raise ArtifactIntegrityError("download exceeds pinned artifact size")
+                    stream.write(chunk)
+                stream.flush()
+                os.fsync(stream.fileno())
+        verify_file(partial, manifest.sha256, manifest.archive_size)
+        os.replace(partial, target)
+        return target
+    except (httpx.HTTPError, OSError) as error:
+        raise InstallationError(f"artifact download failed: {error}") from error
+    finally:
+        partial.unlink(missing_ok=True)
+        if owns_client:
+            session.close()

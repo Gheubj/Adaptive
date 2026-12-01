@@ -1,0 +1,7 @@
+{
+  "lscpu": [
+    {"field": "Architecture:", "data": "x86_64"},
+    {"field": "Vendor ID:", "data": "AuthenticAMD"},
+    {"field": "Model name:", "data": "Synthetic fixture CPU"}
+  ]
+}

@@ -1,0 +1,53 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "adaptive-local"
+version = "0.3.0a1"
+description = "Local AI, optimized for your hardware."
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "Apache-2.0"}
+authors = [{name = "Nazar Leshchenko"}]
+dependencies = [
+  "httpx>=0.27,<1",
+  "pydantic>=2.7,<3",
+  "psutil>=5.9,<8",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<9", "pytest-cov>=5,<7", "ruff>=0.7,<1", "build>=1.2,<2"]
+test = ["pytest>=8,<9", "pytest-cov>=5,<7"]
+autotune = ["optuna>=5.1,<6"]
+
+[project.scripts]
+adaptive = "adaptive_local.cli:entrypoint"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/adaptive_local"]
+
+[tool.hatch.build.targets.sdist]
+exclude = [
+  "/data/models/**",
+  "/research/**",
+  "/vendor/**",
+  "/reports/**",
+  "/docs/reports/**",
+  "/planning/**",
+  "/dist/**",
+  "/.venv/**",
+  "/.coverage*",
+]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]
+markers = ["real_local: requires a real local llama.cpp runtime and GGUF model"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

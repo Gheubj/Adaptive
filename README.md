@@ -1,0 +1,164 @@
+# Adaptive
+
+**Your models. Your hardware. Optimized.**
+
+Adaptive is an open-source toolkit designed to simplify, benchmark, manage, and optimize local AI
+inference on consumer hardware. It is currently an **Alpha** project in active development.
+
+Adaptive is local-first: it runs user-supplied GGUF models through a local llama.cpp runtime. It
+does not require a cloud account, API key, public server, or bundled model weights.
+
+## Why Adaptive?
+
+Running a local model reliably can require manual work: choosing compatible models and inference
+engines, setting thread and context parameters, working within RAM or VRAM limits, and measuring
+whether a change actually helps without making the rest of the computer unresponsive. Results can
+also vary substantially between machines and workloads.
+
+Today, Adaptive provides hardware inspection, local GGUF execution, reproducible benchmarking,
+runtime management, and experimental configuration search. Model recommendation, multiple
+inference engines, GPU acceleration, multi-GPU execution, resource scheduling, and model downloads
+are roadmap work, not current features.
+
+## Current capabilities
+
+- Hardware discovery, capability evidence, stable fingerprints, resource snapshots, and bounded
+  CPU/memory microbenchmarks.
+- Local GGUF inference through llama.cpp, including streaming, cancellation, timeout handling, and
+  conservative RAM admission.
+- Managed llama.cpp runtime installation, integrity verification, rollback, and offline reuse.
+- Reproducible benchmark workloads, resource measurements, desktop-impact sentinels, deterministic
+  quality evaluation, uncertainty summaries, and configuration comparison.
+- Experimental AutoTune search with heuristic, random, Optuna TPE, successive-halving, Pareto, and
+  independent-validation infrastructure.
+
+## Installation from source
+
+Python 3.11 or 3.12 is supported on the verified scope below. The public distribution name is
+`adaptive-local`; it is not published to PyPI.
+
+```bash
+# After the owner selects the new repository name, clone the URL shown on
+# that repository's GitHub page.
+git clone <approved-public-repository-url>
+cd <repository-directory>
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e '.[dev]'
+adaptive --version
+```
+
+For the optional Optuna TPE search strategy, install `python -m pip install -e '.[autotune,dev]'`.
+
+## Quick start
+
+Adaptive expects a user-provided llama.cpp runtime and a user-provided GGUF model. It never
+downloads a model automatically.
+
+```bash
+adaptive doctor
+adaptive hardware inspect
+adaptive runtime list
+adaptive runtime inspect
+adaptive runtime install --artifact llamacpp-a300a9c-linux-x86_64-cpu-local
+adaptive run /path/to/model.gguf --prompt "Reply with exactly: ok" --max-tokens 8
+adaptive run /path/to/model.gguf --prompt "Explain recursion briefly." --stream
+```
+
+`runtime install` prints a plan and requires explicit approval. The checked-in local-build runtime
+record has no downloadable URL, so users must supply a reviewed archive or an existing
+`llama-server`; see [RUNTIME_INSTALLATION.md](RUNTIME_INSTALLATION.md).
+
+Benchmark explicit configurations rather than assuming one is faster:
+
+```bash
+adaptive benchmark list --suite quick
+adaptive benchmark run --model /path/to/model.gguf --suite quick --threads 2 4
+adaptive benchmark report benchmark-results/EXPERIMENT
+```
+
+AutoTune is **research-only**. It is implemented, but confirmed speedup over the tested defaults
+was not established. It never changes ordinary `adaptive run` behavior automatically:
+
+```bash
+adaptive tune /path/to/model.gguf --mode quick --profile balanced
+adaptive explain /path/to/model.gguf
+adaptive run /path/to/model.gguf --prompt "Hello" --profile balanced
+```
+
+The final command is an explicit opt-in. Explicit `--threads`, `--context-length`, or configuration
+settings take priority; rejected, corrupt, or incompatible profiles are ignored.
+
+## Platform scope
+
+| Platform or backend | Status |
+|---|---|
+| Linux x86_64 CPU + llama.cpp + GGUF | Verified on real hardware |
+| NVIDIA CUDA | Not hardware-validated |
+| AMD ROCm | Not hardware-validated |
+| Vulkan | Not hardware-validated |
+| Windows | Not hardware-validated |
+| macOS / Apple Silicon | Not hardware-validated |
+| Multi-GPU | Planned |
+
+Detection code, schemas, and test fixtures do not constitute hardware support.
+
+## Performance and research status
+
+Phase 4 provides real measurement and validation infrastructure, not a claim of guaranteed
+acceleration. Its pre-registered confirmatory experiment accepted 0 of 4 hypotheses on the tested
+Linux/CPU configurations. The optimizer therefore remains experimental, unverified profiles are
+never applied automatically, and safe defaults remain available.
+
+Read the full results in [Phase 4 final validation](docs/reports/PHASE_04_FINAL_VALIDATION.md) and
+[Phase 4 research closure](docs/reports/PHASE_04_CLOSURE.md).
+
+## Current architecture
+
+```mermaid
+flowchart LR
+    CLI[Adaptive CLI] --> HW[Hardware inspection]
+    CLI --> Registry[Local model registry]
+    CLI --> Runtime[Runtime manager]
+    CLI --> Bench[Benchmark engine]
+    Bench --> Tune[Experimental AutoTune]
+    Runtime --> Adapter[llama.cpp adapter]
+    Adapter --> Loopback[Private 127.0.0.1 llama-server]
+    Loopback --> Model[User-provided GGUF]
+    Bench --> Evidence[Local JSONL evidence]
+    Tune --> Cache[Validated local profile cache]
+```
+
+The planned architecture expands this evidence-first core with resource management, model hub,
+multiple runtimes, heterogeneous compute, multi-GPU, decoding, memory, quantization, kernels, and
+distributed inference. Those components are not implemented yet.
+
+## Roadmap
+
+| Milestone | Status |
+|---|---|
+| Foundation, Hardware Intelligence, Benchmark Engine, Runtime Management | Completed |
+| AutoTune | Experimental — research no-go for confirmed speedup |
+| Adaptive Resource Management | Next, not started |
+| Model Hub, Multi-Runtime, Heterogeneous Computing, Multi-GPU | Planned |
+| Advanced Decoding, Memory Optimization, Quantization | Planned |
+| Custom GPU Kernels, Native Runtime, Distributed Inference | Planned |
+
+The authoritative sequence and gates are in [MASTER_ROADMAP.md](MASTER_ROADMAP.md).
+
+## Contributing
+
+Contributions are especially useful for Linux, Windows, and macOS systems work; GPU and ML systems
+engineering; CUDA, ROCm, and Triton research; reproducible benchmarking; hardware validation; and
+technical documentation. Hardware reports from different machines are valuable when they include
+sanitized, reproducible evidence.
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and
+[AGENTS.md](AGENTS.md) before opening an issue or pull request. Contributions must not alter the
+approved roadmap, expose secrets, or present mock tests as real hardware validation.
+
+## License
+
+Original Adaptive source code is licensed under [Apache-2.0](LICENSE). Dependencies, llama.cpp,
+model weights, and historical materials have their own terms; see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

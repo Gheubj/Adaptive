@@ -1,0 +1,100 @@
+# Architecture Decisions
+
+## ADR-0001: preserve the old product by branch and research archive
+
+Decision: `legacy/adaptiveai-router` points to the exact pre-reboot main commit. Historical files
+are grouped under `research/legacy_adaptiveai/` and excluded from builds. This avoids destructive
+history changes while keeping the active product understandable.
+
+## ADR-0002: use `adaptive-local` and `adaptive_local`
+
+Decision: keep brand/CLI `Adaptive`/`adaptive`, use distribution `adaptive-local`, and import
+`adaptive_local`. The `adaptive` Python namespace is occupied by another active project. Namespace
+safety is more important than matching the brand exactly.
+
+## ADR-0003: retain HTTPX only for private runtime transport
+
+Decision: Phase 0 reuses llama-server's proven API on `127.0.0.1`. Replacing it with a new direct
+binding would be an unnecessary runtime rewrite. Adaptive itself exposes no HTTP server.
+
+## ADR-0004: explicit model execution only
+
+Decision: `adaptive run` requires a model ID or GGUF path. It does not select, recommend, tune, or
+download. This keeps Phase 0 separate from Phases 4, 6, 7, and 15.
+
+## ADR-0005: conservative resource guard
+
+Decision: reject a load when currently available RAM is less than weight-file size plus 512 MiB.
+This is a simple safety guard, not a memory estimator or OOM-prevention claim. Calibration belongs
+to later phases.
+
+## ADR-0006: evidence-first hardware schema
+
+Decision: use strict Pydantic schema v1 with byte/hertz/second base units and explicit evidence.
+Unknown, unavailable, failed and not-applicable values stay distinct. No device-name inference is
+allowed to prove a compute backend.
+
+## ADR-0007: stable fingerprint and fresh snapshot
+
+Decision: hash canonical stable configuration only. Dynamic memory, utilization, frequency,
+temperature and power readings live in a fresh `ResourceSnapshot`, including on cache hits.
+
+## ADR-0008: native short microbenchmarks without NumPy
+
+Decision: use bounded libc memory operations plus CPython/OpenSSL SHA-256. This avoids a mandatory
+heavy dependency while measuring native operations instead of a Python byte loop. Results are
+operation-specific diagnostics, not general CPU or DRAM scores.
+
+## ADR-0009: manifest-pinned runtime management
+
+Decision: managed runtimes use strict manifests, isolated cache directories, explicit approval,
+safe extraction, executable hash/probe and atomic activation. Binaries are never placed in the
+wheel, global PATH or system directories.
+
+## ADR-0010: honest provenance for the Phase 3 artifact
+
+Decision: label the tested llama.cpp archive as locally built from pinned official source. Its hash
+is integrity evidence, not upstream authenticity. Because no reviewed upstream binary URL backs
+these exact bytes, the catalog leaves `download_url` empty instead of inventing one.
+
+## ADR-0011: cancellation by owned-process termination
+
+Decision: Phase 3 cancellation terminates only Adaptive's llama-server process group and requires
+reload. This has a higher restart cost but provides observable backend termination without claiming
+unsupported per-request cancellation semantics.
+
+## ADR-0012: independent evidence before profile activation
+
+Decision: search measurements may propose a candidate but may never activate it. Activation requires
+a separate randomized validation satisfying frozen practical-effect, uncertainty, quality, memory,
+TTFT and error-rate gates. Failure retains the Adaptive default.
+
+## ADR-0013: user intent outranks cached optimization
+
+Decision: explicit CLI execution parameters and explicit configuration files take priority over an
+explicitly requested cached profile. Ordinary `adaptive run` never applies an AutoTune profile.
+`--no-profile` is an unconditional opt-out. Profiles are invalidated by
+hardware/model/runtime/context/objective/RAM mismatches or cache corruption.
+
+## ADR-0014: optional TPE, dependency-free safe core
+
+Decision: heuristic, random and successive-halving strategies remain available in the core package.
+Optuna TPE is an `autotune` optional extra and fails clearly when absent; missing optimization
+dependencies never trigger hidden installation or a different algorithm.
+
+## ADR-0015: Phase 4 final gate is NO-GO pending owner research-status decision
+
+Decision: the preliminary bounded GO is superseded by final validation. The 5-thread search winner
+failed aggregate independent validation, and fresh confirmatory measurements accepted none of four
+long-workload hypotheses after multiple-comparison control. Keep the 6-thread default and do not
+start Phase 5. Only the owner may classify the completed infrastructure as GO / RESEARCH NO-GO.
+
+## ADR-0016: close Phase 4 as GO / RESEARCH NO-GO and keep AutoTune research-only
+
+Decision: accept the measurement, search, validation, Pareto and profile-cache infrastructure, but
+reject the tested acceleration hypothesis. Confirmatory experiments accepted 0/4 hypotheses. The
+quality audit found a first-number extraction defect in numeric evaluator v1.0; evaluator v1.1 uses
+full-response numeric matching and historical evidence remains immutable. A frozen real-model
+sanity suite demonstrated a working end-to-end pipeline and a strong model/suite floor effect.
+Profiles require explicit `adaptive run --profile ...`; manual settings win and rejected profiles
+remain unusable. This decision closes Phase 4 and does not authorize Phase 5.

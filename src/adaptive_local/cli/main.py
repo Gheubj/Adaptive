@@ -1,0 +1,599 @@
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import logging
+import sys
+from importlib.resources import files
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from adaptive_local import __version__
+from adaptive_local.benchmark.comparison import compare_configurations
+from adaptive_local.benchmark.reporting import build_report
+from adaptive_local.benchmark.runner import BenchmarkRunner
+from adaptive_local.benchmark.schemas import (
+    BenchmarkConfiguration,
+    BenchmarkRun,
+    ExperimentManifest,
+)
+from adaptive_local.benchmark.storage import read_jsonl
+from adaptive_local.benchmark.workloads import load_suite
+from adaptive_local.config import load_config
+from adaptive_local.diagnostics import run_doctor
+from adaptive_local.errors import AdaptiveError, InsufficientResourcesError
+from adaptive_local.hardware import benchmark_hardware, inspect_hardware
+from adaptive_local.models import ModelRegistry
+from adaptive_local.optimization.autotune import AutoTuneController, TuneMode, TuneProfile
+from adaptive_local.optimization.autotune.cache import ProfileCache
+from adaptive_local.optimization.autotune.explanation import explain_profile
+from adaptive_local.runtimes.artifacts import load_catalog
+from adaptive_local.runtimes.base import GenerationRequest
+from adaptive_local.runtimes.cache import RuntimeCache
+from adaptive_local.runtimes.errors import RuntimeManagementError
+from adaptive_local.runtimes.installer import RuntimeInstaller
+from adaptive_local.runtimes.llamacpp import LlamaCppAdapter
+from adaptive_local.runtimes.manager import RuntimeManager
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="adaptive",
+        description="Adaptive — Local AI, optimized for your hardware.",
+    )
+    parser.add_argument("--version", action="version", version=f"adaptive {__version__}")
+    parser.add_argument("--config", type=Path, help="path to adaptive.toml")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("doctor", help="check local runtime readiness")
+    hardware = commands.add_parser("hardware", help="inspect and benchmark local hardware")
+    hardware_sub = hardware.add_subparsers(dest="hardware_command", required=True)
+    inspect_parser = hardware_sub.add_parser("inspect")
+    inspect_parser.add_argument("--json", action="store_true", dest="as_json")
+    inspect_parser.add_argument("--refresh", action="store_true")
+    benchmark_parser = hardware_sub.add_parser("benchmark")
+    benchmark_parser.add_argument("--json", action="store_true", dest="as_json")
+    benchmark_parser.add_argument("--refresh", action="store_true")
+    benchmark_parser.add_argument("--repetitions", type=int, default=5)
+    models = commands.add_parser("models", help="inspect registered local models")
+    models_sub = models.add_subparsers(dest="models_command", required=True)
+    list_parser = models_sub.add_parser("list")
+    list_parser.add_argument("--verify-hash", action="store_true")
+    run = commands.add_parser("run", help="run one local GGUF model through llama.cpp")
+    run.add_argument("model", help="registered model ID or path to a .gguf file")
+    run.add_argument("--prompt", required=True)
+    run.add_argument("--max-tokens", type=int, default=64)
+    run.add_argument("--temperature", type=float, default=0.0)
+    run.add_argument("--seed", type=int, default=3407)
+    run.add_argument("--timeout", type=float)
+    run.add_argument("--stream", action="store_true")
+    run.add_argument("--threads", type=int)
+    run.add_argument("--context-length", type=int)
+    run.add_argument("--no-profile", action="store_true")
+    run.add_argument("--profile", choices=tuple(item.value for item in TuneProfile))
+    run.add_argument("--profile-cache", type=Path, default=Path(".adaptive/cache/autotune"))
+    run.add_argument("--runtime", type=Path, help="explicit llama-server executable")
+    run.add_argument(
+        "--runtime-cache",
+        type=Path,
+        default=Path(".adaptive/cache/runtimes/llamacpp"),
+    )
+    benchmark = commands.add_parser("benchmark", help="run reproducible local model benchmarks")
+    benchmark_sub = benchmark.add_subparsers(dest="benchmark_command", required=True)
+    benchmark_run = benchmark_sub.add_parser("run")
+    benchmark_run.add_argument("--model", required=True)
+    benchmark_run.add_argument("--runtime", type=Path)
+    benchmark_run.add_argument(
+        "--suite", choices=("quick", "standard", "extended", "holdout"), default="quick"
+    )
+    benchmark_run.add_argument("--output", type=Path, default=Path("benchmark-results"))
+    benchmark_run.add_argument("--threads", type=int, nargs="+", default=[2, 4])
+    benchmark_run.add_argument("--context-length", type=int)
+    benchmark_run.add_argument("--repetitions", type=int, default=10)
+    benchmark_run.add_argument("--warmups", type=int, default=2)
+    benchmark_run.add_argument("--cold-runs", type=int, default=5)
+    benchmark_run.add_argument("--sample-interval", type=float, default=0.1)
+    benchmark_run.add_argument("--no-sampler", action="store_true")
+    benchmark_run.add_argument("--workload", action="append", dest="workloads")
+    benchmark_run.add_argument("--desktop-sentinel", action="store_true")
+    benchmark_list = benchmark_sub.add_parser("list")
+    benchmark_list.add_argument("--suite", choices=("quick", "standard", "extended", "holdout"))
+    benchmark_list.add_argument("--json", action="store_true", dest="as_json")
+    benchmark_report = benchmark_sub.add_parser("report")
+    benchmark_report.add_argument("directory", type=Path)
+    benchmark_compare = benchmark_sub.add_parser("compare")
+    benchmark_compare.add_argument("directory", type=Path)
+    benchmark_compare.add_argument("--baseline", required=True)
+    benchmark_compare.add_argument("--candidate", required=True)
+    runtime = commands.add_parser("runtime", help="inspect and manage local inference runtimes")
+    runtime_sub = runtime.add_subparsers(dest="runtime_command", required=True)
+    for name in ("list", "inspect"):
+        child = runtime_sub.add_parser(name)
+        child.add_argument("--cache", type=Path)
+    runtime_install = runtime_sub.add_parser("install")
+    runtime_install.add_argument("--artifact", required=True)
+    runtime_install.add_argument(
+        "--archive", type=Path, help="owner-supplied archive; otherwise use verified catalog URL"
+    )
+    runtime_install.add_argument("--cache", type=Path)
+    runtime_install.add_argument("--yes", action="store_true")
+    runtime_verify = runtime_sub.add_parser("verify")
+    runtime_verify.add_argument("artifact_id")
+    runtime_verify.add_argument("--cache", type=Path)
+    runtime_rollback = runtime_sub.add_parser("rollback")
+    runtime_rollback.add_argument("--cache", type=Path)
+    tune = commands.add_parser("tune", help="measure and validate a local inference profile")
+    tune.add_argument("model")
+    tune.add_argument("--mode", choices=tuple(item.value for item in TuneMode), default="quick")
+    tune.add_argument(
+        "--profile", choices=tuple(item.value for item in TuneProfile), default="balanced"
+    )
+    tune.add_argument("--time-budget", type=float)
+    tune.add_argument("--max-trials", type=int)
+    tune.add_argument("--runtime", type=Path)
+    tune.add_argument(
+        "--runtime-cache", type=Path, default=Path(".adaptive/cache/runtimes/llamacpp")
+    )
+    tune.add_argument("--profile-cache", type=Path, default=Path(".adaptive/cache/autotune"))
+    tune.add_argument("--output", type=Path, default=Path("autotune-results"))
+    compare = commands.add_parser("compare", help="compare two configurations in a benchmark")
+    compare.add_argument("directory", type=Path)
+    compare.add_argument("--baseline", required=True)
+    compare.add_argument("--candidate", required=True)
+    explain = commands.add_parser("explain", help="explain a validated tuning profile")
+    explain.add_argument("model")
+    explain.add_argument("--runtime", type=Path)
+    explain.add_argument(
+        "--runtime-cache", type=Path, default=Path(".adaptive/cache/runtimes/llamacpp")
+    )
+    explain.add_argument("--profile-cache", type=Path, default=Path(".adaptive/cache/autotune"))
+    explain.add_argument("--context-length", type=int)
+    return parser
+
+
+def _runtime_cache(args: argparse.Namespace) -> RuntimeCache:
+    root = args.cache or Path(".adaptive/cache/runtimes/llamacpp")
+    return RuntimeCache(root)
+
+
+def _catalog():
+    path = Path(str(files("adaptive_local.runtimes").joinpath("catalog.json")))
+    return load_catalog(path)
+
+
+def _runtime_command(args: argparse.Namespace, config) -> int:
+    cache = _runtime_cache(args)
+    installer = RuntimeInstaller(cache)
+    artifacts = {item.artifact_id: item for item in _catalog()}
+    if args.runtime_command == "list":
+        manager = RuntimeManager(cache.root)
+        for item in manager.discover(config.runtime_path):
+            print(
+                json.dumps(
+                    {
+                        "source": item.source,
+                        "path": str(item.executable),
+                        "sha256": item.binary_sha256,
+                        "artifact_id": item.artifact_id,
+                        "active": item.active,
+                    }
+                )
+            )
+        for artifact in artifacts.values():
+            print(json.dumps({"available_artifact": artifact.model_dump(mode="json")}))
+        return 0
+    if args.runtime_command == "inspect":
+        executable = RuntimeManager(cache.root).resolve(config.runtime_path)
+        runtime = LlamaCppAdapter(executable)
+        print(
+            json.dumps(
+                {
+                    "metadata": runtime.metadata().__dict__,
+                    "capabilities": [
+                        item.model_dump(mode="json") for item in runtime.detect_capabilities()
+                    ],
+                },
+                indent=2,
+            )
+        )
+        return 0
+    if args.runtime_command == "install":
+        if args.artifact not in artifacts:
+            raise ValueError(f"unknown artifact: {args.artifact}")
+        plan = installer.plan(artifacts[args.artifact])
+        if not args.yes:
+            print(
+                json.dumps(
+                    {
+                        "plan": plan.model_dump(mode="json"),
+                        "status": "approval_required",
+                        "hint": "repeat with --yes after reviewing the plan",
+                    },
+                    indent=2,
+                )
+            )
+            return 3
+        archive = args.archive or installer.download(plan, approved=True)
+        installed = installer.install_local_archive(plan, archive, approved=True)
+        print(installed.model_dump_json(indent=2))
+        return 0
+    if args.runtime_command == "verify":
+        print(installer.verify_installed(args.artifact_id).model_dump_json(indent=2))
+        return 0
+    print(installer.rollback().model_dump_json(indent=2))
+    return 0
+
+
+def _benchmark(args: argparse.Namespace, config) -> int:
+    if args.benchmark_command == "list":
+        names = (args.suite,) if args.suite else ("quick", "standard", "extended", "holdout")
+        for name in names:
+            for item in load_suite(name):
+                if args.as_json:
+                    print(item.model_dump_json())
+                else:
+                    print(f"{name:8} {item.workload_id:24} {item.category}")
+        return 0
+    if args.benchmark_command == "report":
+        print(build_report(args.directory), end="")
+        return 0
+    if args.benchmark_command == "compare":
+        manifest = ExperimentManifest.model_validate_json(
+            (args.directory / "experiment.json").read_text()
+        )
+        runs = read_jsonl(args.directory / "runs.jsonl", BenchmarkRun)
+        result = compare_configurations(manifest, runs, args.baseline, args.candidate)
+        print(result.model_dump_json(indent=2))
+        return 0 if result.compatible else 1
+    registry = _registry(config.registry_path)
+    model = registry.resolve(args.model)
+    context_length = args.context_length or config.context_length
+    configurations = tuple(
+        BenchmarkConfiguration(
+            configuration_id=f"cpu-t{threads}-ctx{context_length}",
+            threads=threads,
+            context_length=context_length,
+        )
+        for threads in args.threads
+    )
+    runner = BenchmarkRunner(
+        args.runtime or config.runtime_path,
+        model,
+        args.output,
+        configurations,
+        sample_interval_seconds=None if args.no_sampler else args.sample_interval,
+        load_timeout_seconds=config.load_timeout_seconds,
+        desktop_sentinel=args.desktop_sentinel,
+    )
+    workloads = load_suite(args.suite)
+    if args.workloads:
+        selected = set(args.workloads)
+        workloads = tuple(item for item in workloads if item.workload_id in selected)
+        missing = selected - {item.workload_id for item in workloads}
+        if missing:
+            raise ValueError(f"workloads not found in suite: {', '.join(sorted(missing))}")
+        if not workloads:
+            raise ValueError("at least one workload must be selected")
+    directory = runner.run(
+        args.suite,
+        workloads,
+        repetitions=args.repetitions,
+        warmups=args.warmups,
+        cold_runs=args.cold_runs,
+    )
+    print(directory)
+    return 0
+
+
+def _loaded(args: argparse.Namespace):
+    loaded = load_config(args.config)
+    logging.basicConfig(
+        level=getattr(logging, loaded.config.log_level.upper(), logging.INFO),
+        format="%(levelname)s %(name)s: %(message)s",
+    )
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    for warning in loaded.migration_warnings:
+        print(f"migration warning: {warning}", file=sys.stderr)
+    return loaded
+
+
+def _registry(path: Path) -> ModelRegistry:
+    return ModelRegistry.load(path)
+
+
+def _profile_application_allowed(args: argparse.Namespace, config_source: Path | None) -> bool:
+    """Return true only for an explicit, unambiguous research-profile opt-in."""
+    explicit_execution_config = (
+        args.threads is not None or args.context_length is not None or config_source is not None
+    )
+    return args.profile is not None and not args.no_profile and not explicit_execution_config
+
+
+def _run(args: argparse.Namespace, config, config_source: Path | None = None) -> int:
+    registry = _registry(config.registry_path)
+    model = registry.resolve(args.model)
+    if not model.path.is_file():
+        raise FileNotFoundError(f"model file not found: {model.path}")
+    requested_runtime = args.runtime or config.runtime_path
+    try:
+        runtime_path = RuntimeManager(args.runtime_cache).resolve(requested_runtime)
+    except Exception as error:
+        compatible = [item.artifact_id for item in _catalog()]
+        raise ValueError(
+            f"no usable runtime found ({error}); compatible catalog artifacts: "
+            f"{', '.join(compatible) or 'none'}. Review `adaptive runtime install` and approve "
+            "the exact local archive or verified download before retrying"
+        ) from error
+    requested_context = args.context_length or config.context_length
+    requested_threads = args.threads or config.threads
+    profile = None
+    hardware = inspect_hardware(Path("."), runtime_path)
+    if _profile_application_allowed(args, config_source):
+        profiles = ProfileCache(args.profile_cache).compatible_profiles(
+            hardware_fingerprint=hardware.fingerprint.digest,
+            model_sha256=_file_sha256(model.path),
+            runtime_sha256=_file_sha256(runtime_path),
+            required_context=requested_context,
+            available_ram_bytes=hardware.available_ram_bytes,
+        )
+        wanted = TuneProfile(args.profile or TuneProfile.BALANCED)
+        profile = next((item for item in profiles if item.key.objective == wanted), None)
+        if profile:
+            requested_threads = profile.selected.threads
+            requested_context = profile.selected.context_size
+            print(
+                f"adaptive: using validated profile {wanted.value}: "
+                f"{profile.selected.candidate_id}",
+                file=sys.stderr,
+            )
+    reserve = 512 * 1024**2
+    if model.path.stat().st_size + reserve > hardware.available_ram_bytes:
+        raise InsufficientResourcesError(
+            "not enough currently available RAM for a conservative Phase 0 load: "
+            f"need at least {(model.path.stat().st_size + reserve) / 1024**3:.2f} GiB, "
+            f"available {hardware.available_ram_bytes / 1024**3:.2f} GiB"
+        )
+    request = GenerationRequest(
+        prompt=args.prompt,
+        max_tokens=args.max_tokens,
+        temperature=args.temperature,
+        seed=args.seed,
+        timeout_seconds=args.timeout or config.timeout_seconds,
+    )
+    with LlamaCppAdapter(
+        runtime_path,
+        threads=requested_threads,
+        threads_batch=profile.selected.threads_batch if profile else None,
+        context_length=requested_context,
+        batch_size=profile.selected.batch_size if profile else None,
+        microbatch_size=profile.selected.microbatch_size if profile else None,
+        mmap=profile.selected.mmap if profile else None,
+        load_timeout_seconds=config.load_timeout_seconds,
+    ) as runtime:
+        runtime.load(model)
+        if args.stream:
+            for piece in runtime.stream(request):
+                print(piece, end="", flush=True)
+            print()
+        else:
+            result = runtime.generate(request)
+            print(result.text)
+            print(
+                json.dumps(
+                    {
+                        "model": model.model_id,
+                        "elapsed_seconds": result.elapsed_seconds,
+                        "prompt_tokens": result.prompt_tokens,
+                        "generated_tokens": result.generated_tokens,
+                        "tokens_per_second": result.tokens_per_second,
+                    },
+                    indent=2,
+                ),
+                file=sys.stderr,
+            )
+    return 0
+
+
+def _file_sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _tune(args: argparse.Namespace, config) -> int:
+    model = _registry(config.registry_path).resolve(args.model)
+    runtime = RuntimeManager(args.runtime_cache).resolve(args.runtime or config.runtime_path)
+    controller = AutoTuneController(
+        runtime,
+        model,
+        args.output,
+        args.profile_cache,
+        load_timeout=config.load_timeout_seconds,
+    )
+    profile, summary = controller.tune(
+        mode=TuneMode(args.mode),
+        objective_profile=TuneProfile(args.profile),
+        required_context=config.context_length,
+        maximum_trials=args.max_trials,
+        time_budget=args.time_budget,
+    )
+    print("AUTOMATIC TUNING COMPLETE")
+    print(json.dumps(summary, indent=2))
+    print("Profile: validated and cached" if profile else "Profile: fallback to default")
+    return 0 if profile else 4
+
+
+def _compare_user(args: argparse.Namespace) -> int:
+    manifest = ExperimentManifest.model_validate_json(
+        (args.directory / "experiment.json").read_text()
+    )
+    runs = read_jsonl(args.directory / "runs.jsonl", BenchmarkRun)
+    result = compare_configurations(manifest, runs, args.baseline, args.candidate)
+    print(result.model_dump_json(indent=2))
+    return 0 if result.compatible else 1
+
+
+def _explain(args: argparse.Namespace, config) -> int:
+    model = _registry(config.registry_path).resolve(args.model)
+    runtime = RuntimeManager(args.runtime_cache).resolve(args.runtime or config.runtime_path)
+    context = args.context_length or config.context_length
+    hardware = inspect_hardware(Path("."), runtime)
+    profiles = ProfileCache(args.profile_cache).compatible_profiles(
+        hardware_fingerprint=hardware.fingerprint.digest,
+        model_sha256=_file_sha256(model.path),
+        runtime_sha256=_file_sha256(runtime),
+        required_context=context,
+        available_ram_bytes=hardware.available_ram_bytes,
+    )
+    if not profiles:
+        print("No compatible validated profile; Adaptive will use the safe default.")
+        return 1
+    print(explain_profile(profiles[0]))
+    return 0
+
+
+def _unknown(value, transform=str) -> str:
+    return "unknown" if value is None else transform(value)
+
+
+def _gib(value: int) -> str:
+    return f"{value / 1024**3:.2f} GiB"
+
+
+def _celsius(value: float) -> str:
+    return f"{value:.1f} C"
+
+
+def _hardware_text(profile, include_benchmarks: bool = False) -> str:
+    cpu = profile.cpu
+    lines = [
+        "ADAPTIVE HARDWARE PROFILE",
+        "",
+        "CPU",
+        f"  Model: {_unknown(cpu.model)}",
+        f"  Architecture: {cpu.architecture}",
+        f"  Physical cores: {_unknown(cpu.physical_cores)}",
+        f"  Logical threads: {_unknown(cpu.logical_threads)}",
+        f"  Current temperature: {_unknown(profile.snapshot.cpu_temperature_celsius, _celsius)}",
+        f"  Process CPU affinity: {','.join(map(str, cpu.affinity_cpu_ids)) or 'unknown'}",
+        f"  SIMD/features: {', '.join(cpu.process_flags) or 'unknown'}",
+        "",
+        "MEMORY",
+        f"  Total RAM: {_gib(profile.memory.total_bytes)}",
+        f"  Available RAM: {_gib(profile.snapshot.available_ram_bytes)}",
+        "  Swap used/total: "
+        f"{_gib(profile.snapshot.swap_used_bytes)} / "
+        f"{_gib(profile.memory.swap_total_bytes)}",
+        "",
+        "GPU / ACCELERATORS",
+    ]
+    if profile.gpus:
+        for gpu in profile.gpus:
+            lines.append(
+                f"  {gpu.device_id}: {gpu.vendor or 'unknown'} {gpu.name or 'unknown'}; "
+                f"type={gpu.kind}; VRAM={_unknown(gpu.dedicated_vram_bytes, _gib)}; "
+                f"unified_memory={_unknown(gpu.unified_memory)}"
+            )
+    else:
+        lines.append("  No GPU detected")
+    lines.extend(["", "COMPUTE CAPABILITIES"])
+    for capability in profile.capabilities:
+        detail = f" ({capability.failure_reason})" if capability.failure_reason else ""
+        lines.append(
+            f"  {capability.capability_id.upper()}: {capability.availability_status.value}; "
+            f"probe={capability.probe_status.value}{detail}"
+        )
+    lines.extend(
+        [
+            "",
+            f"Fingerprint: {profile.fingerprint.digest}",
+            f"Snapshot: {profile.snapshot.measured_at.isoformat()}",
+        ]
+    )
+    if include_benchmarks:
+        lines.extend(["", "HARDWARE MICROBENCHMARKS"])
+        for result in profile.benchmark_results:
+            value = (
+                f"{result.median / 1024**3:.2f} GiB/s"
+                if result.median is not None and result.unit == "bytes_per_second"
+                else result.reason or result.status
+            )
+            lines.append(f"  {result.benchmark_id}: {result.status}; {value}")
+    if profile.collection_errors:
+        lines.extend(
+            ["", "COLLECTION WARNINGS", *[f"  {item}" for item in profile.collection_errors]]
+        )
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    loaded = _loaded(args)
+    config = loaded.config
+    if args.command == "doctor":
+        checks = run_doctor(config)
+        for item in checks:
+            print(f"{item.status:4} {item.name}: {item.detail}")
+        return 1 if any(item.status == "FAIL" for item in checks) else 0
+    if args.command == "hardware":
+        if args.hardware_command == "inspect":
+            profile = inspect_hardware(Path("."), config.runtime_path, refresh=args.refresh)
+            print(
+                json.dumps(profile.to_dict(), indent=2) if args.as_json else _hardware_text(profile)
+            )
+        else:
+            profile = benchmark_hardware(
+                Path("."),
+                config.runtime_path,
+                refresh=args.refresh,
+                repetitions=args.repetitions,
+            )
+            print(
+                json.dumps(profile.to_dict(), indent=2)
+                if args.as_json
+                else _hardware_text(profile, include_benchmarks=True)
+            )
+        return 0
+    if args.command == "models":
+        for item in _registry(config.registry_path).inspect(args.verify_hash):
+            print(
+                json.dumps(
+                    {
+                        "model_id": item.model.model_id,
+                        "path": str(item.model.path),
+                        "quantization": item.model.quantization,
+                        "available": item.available,
+                        "hash_valid": item.hash_valid,
+                        "status": item.message,
+                    }
+                )
+            )
+        return 0
+    if args.command == "run":
+        return _run(args, config, loaded.source)
+    if args.command == "benchmark":
+        return _benchmark(args, config)
+    if args.command == "runtime":
+        return _runtime_command(args, config)
+    if args.command == "tune":
+        return _tune(args, config)
+    if args.command == "compare":
+        return _compare_user(args)
+    if args.command == "explain":
+        return _explain(args, config)
+    return 2
+
+
+def entrypoint() -> int:
+    try:
+        return main()
+    except RuntimeManagementError as error:
+        context = f" context={json.dumps(error.context, sort_keys=True)}" if error.context else ""
+        print(
+            f"adaptive: error [{error.code}]: {error}; remediation={error.remediation}{context}",
+            file=sys.stderr,
+        )
+        return 2
+    except (AdaptiveError, FileNotFoundError, ValueError, ValidationError) as error:
+        print(f"adaptive: error: {error}", file=sys.stderr)
+        return 2

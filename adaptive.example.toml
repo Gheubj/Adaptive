@@ -1,0 +1,8 @@
+[adaptive]
+registry_path = "data/local_model_registry.json"
+runtime_path = "vendor/llama.cpp/build/bin/llama-server"
+timeout_seconds = 120
+load_timeout_seconds = 60
+threads = 6
+context_length = 2048
+log_level = "INFO"

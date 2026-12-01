@@ -1,0 +1,23 @@
+name: Benchmark report
+description: Share reproducible, sanitized benchmark evidence.
+title: "[Benchmark]: "
+labels: [benchmark]
+body:
+  - type: textarea
+    attributes:
+      label: Reproducibility metadata
+      description: Sanitized hardware fingerprint, model identity/quantization, runtime identity, configuration, workload, and repetitions.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Measurements and statistical summary
+      description: Include raw measurements when safe, uncertainty summary, and limitations.
+    validations:
+      required: true
+  - type: checkboxes
+    attributes:
+      label: Evidence check
+      options:
+        - label: This report labels simulated or mocked evidence clearly and contains no secret or private data.
+          required: true

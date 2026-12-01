@@ -1,0 +1,77 @@
+{
+  "schema_version": "1.0",
+  "collected_at": "2026-12-01T08:19:30.959166Z",
+  "cpu": {
+    "vendor": "AuthenticAMD",
+    "model": "AMD Ryzen 5 PRO 6650U with Radeon Graphics",
+    "architecture": "x86_64",
+    "physical_cores": 6,
+    "logical_threads": 12,
+    "process_flags": ["avx", "avx2", "f16c", "fma"],
+    "hardware_flags": []
+  },
+  "memory": {
+    "total_bytes": 15458492416,
+    "available_bytes": 3119251456,
+    "used_bytes": 12339240960,
+    "swap_total_bytes": 4294963200,
+    "swap_used_bytes": 4294848512,
+    "memory_type": null
+  },
+  "gpus": [
+    {
+      "device_id": "drm:card1",
+      "vendor": "AMD",
+      "name": "Advanced Micro Devices, Inc. [AMD/ATI] Rembrandt [Radeon 680M]",
+      "kind": "unknown",
+      "dedicated_vram_bytes": 1073741824,
+      "unified_memory": null,
+      "pci_address": "0000:33:00.0",
+      "driver_name": "amdgpu",
+      "driver_version": null
+    }
+  ],
+  "system": {
+    "operating_system": "Linux",
+    "os_version": "Ubuntu 24.04 host snapshot",
+    "kernel_version": "7.0.0-31-generic",
+    "architecture": "x86_64",
+    "python_version": "3.12.3"
+  },
+  "capabilities": [
+    {
+      "capability_id": "cpu",
+      "hardware_present": true,
+      "software_present": true,
+      "probe_status": "passed",
+      "availability_status": "verified",
+      "measured_at": "2026-12-01T08:19:30.959166Z"
+    },
+    {
+      "capability_id": "rocm",
+      "hardware_present": true,
+      "software_present": false,
+      "probe_status": "not_attempted",
+      "availability_status": "unavailable",
+      "failure_reason": "optional probe component unavailable: rocminfo",
+      "measured_at": "2026-12-01T08:19:30.959166Z"
+    }
+  ],
+  "fingerprint": {
+    "algorithm": "sha256-canonical-json-v1",
+    "digest": "041374e0771b286530010de2b3b395f83367429738adb099c350abc53e0821e2",
+    "schema_version": "1.0"
+  },
+  "snapshot": {
+    "measured_at": "2026-12-01T08:19:30.959166Z",
+    "available_ram_bytes": 3115548672,
+    "used_ram_bytes": 12342943744,
+    "swap_used_bytes": 4294848512,
+    "cpu_utilization_percent": 16.5,
+    "cpu_current_frequency_hz": 2988501333,
+    "cpu_temperature_celsius": 66.1,
+    "thermal_throttling": null,
+    "ac_power": false,
+    "battery_percent": 67.4
+  }
+}
