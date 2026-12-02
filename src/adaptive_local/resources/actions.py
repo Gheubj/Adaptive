@@ -80,3 +80,22 @@ class ActionExecutor:
             effective_value=effective,
             reason=request.reason,
         )
+
+    def reconcile_controller_state(self, state: ControllerState, reason: str) -> ActionResult:
+        """Apply the state-owned restriction set atomically through the session boundary."""
+        try:
+            previous = self._session.reconcile_controller_state(state)
+        except (TypeError, ValueError, RuntimeError) as error:
+            return ActionResult(
+                action=action_for_controller_state(state),
+                status=ActionStatus.FAILED,
+                reason=reason,
+                failure=f"{error.__class__.__name__}: {error}",
+            )
+        return ActionResult(
+            action=action_for_controller_state(state),
+            status=ActionStatus.APPLIED,
+            previous_value=any(previous),
+            effective_value=state not in {ControllerState.NORMAL, ControllerState.DISABLED},
+            reason=reason,
+        )

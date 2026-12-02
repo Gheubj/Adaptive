@@ -125,6 +125,37 @@ def test_collect_snapshot_is_read_only_and_complete():
     assert snapshot.available_ram_bytes.status in {MetricStatus.MEASURED, MetricStatus.UNAVAILABLE}
 
 
+def test_controller_requires_sustained_pressure_and_hysteresis():
+    policy = ResourcePolicy(
+        enabled=True,
+        safety_reserve_bytes=0,
+        minimum_dwell_seconds=0,
+        consecutive_enter_samples=2,
+        consecutive_exit_samples=2,
+        recovery_stabilization_seconds=0,
+    )
+    controller = ResourceController(policy)
+    assert controller.observe(_snapshot(1, 6, 6)) is None  # transient elevated candidate
+    assert controller.observe(_snapshot(2, 0, 0)) is None  # candidate reset
+    assert controller.state == ControllerState.NORMAL
+    assert controller.observe(_snapshot(3, 16, 16)) is None
+    event = controller.observe(_snapshot(4, 16, 16))
+    assert event and event.current_state == ControllerState.HIGH
+    # Values between enter and exit keep HIGH; they cannot oscillate to recovery.
+    assert controller.observe(_snapshot(5, 13, 13)) is None
+    assert controller.state == ControllerState.HIGH
+
+
+def test_critical_bypasses_dwell_and_stale_telemetry_is_fail_closed():
+    policy = ResourcePolicy(enabled=True, minimum_dwell_seconds=60, consecutive_enter_samples=10)
+    controller = ResourceController(policy)
+    event = controller.observe(_snapshot(1, 40, 40))
+    assert event and event.current_state == ControllerState.CRITICAL
+    stale = _snapshot(2, 0, 0)
+    assert controller.observe(stale, now=policy.max_telemetry_age_seconds + 3) is None
+    assert controller.state == ControllerState.CRITICAL
+
+
 def test_owned_registry_rejects_unregistered_or_reused_identity():
     registry = OwnedProcessRegistry()
     stranger = OwnedProcess(pid=1, create_time=0, process_group_id=None)

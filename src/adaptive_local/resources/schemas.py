@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class StrictModel(BaseModel):
@@ -21,6 +21,14 @@ class PressureState(StrEnum):
     ELEVATED = "elevated"
     HIGH = "high"
     CRITICAL = "critical"
+    UNKNOWN = "unknown"
+
+
+class PressureKind(StrEnum):
+    CPU_CONTENTION = "cpu_contention"
+    MEMORY_PRESSURE = "memory_pressure"
+    IO_CONTENTION = "io_contention"
+    COMBINED_PRESSURE = "combined_pressure"
     UNKNOWN = "unknown"
 
 
@@ -69,7 +77,7 @@ class ResourceSnapshot(StrictModel):
 
 
 class ResourcePolicy(StrictModel):
-    version: str = "resource-policy-v1"
+    version: str = "resource-policy-v2"
     enabled: bool = False
     sampling_interval_seconds: float = Field(default=1.0, ge=0.1, le=60)
     history_size: int = Field(default=120, ge=1, le=3600)
@@ -82,10 +90,32 @@ class ResourcePolicy(StrictModel):
     elevated_cpu_psi_some: float = Field(default=10.0, ge=0, le=100)
     high_cpu_psi_some: float = Field(default=25.0, ge=0, le=100)
     critical_cpu_psi_some: float = Field(default=50.0, ge=0, le=100)
+    elevated_io_psi_some: float = Field(default=10.0, ge=0, le=100)
+    high_io_psi_some: float = Field(default=25.0, ge=0, le=100)
+    critical_io_psi_some: float = Field(default=50.0, ge=0, le=100)
+    elevated_exit_ratio: float = Field(default=0.8, gt=0, lt=1)
+    high_exit_ratio: float = Field(default=0.8, gt=0, lt=1)
+    critical_exit_ratio: float = Field(default=0.8, gt=0, lt=1)
+    consecutive_enter_samples: int = Field(default=2, ge=1, le=120)
+    consecutive_exit_samples: int = Field(default=2, ge=1, le=120)
     minimum_dwell_seconds: float = Field(default=5.0, ge=0)
+    action_cooldown_seconds: float = Field(default=2.0, ge=0)
     recovery_stabilization_seconds: float = Field(default=10.0, ge=0)
     max_transitions_per_window: int = Field(default=6, ge=1)
     transition_window_seconds: float = Field(default=60.0, gt=0)
+    max_telemetry_age_seconds: float = Field(default=5.0, gt=0, le=3600)
+
+    @model_validator(mode="after")
+    def _validate_thresholds(self) -> ResourcePolicy:
+        for prefix in ("memory", "cpu", "io"):
+            values = [
+                getattr(self, f"elevated_{prefix}_psi_some"),
+                getattr(self, f"high_{prefix}_psi_some"),
+                getattr(self, f"critical_{prefix}_psi_some"),
+            ]
+            if values != sorted(values):
+                raise ValueError(f"{prefix} severity thresholds must be ordered")
+        return self
 
 
 class AdmissionRequest(StrictModel):
@@ -109,3 +139,10 @@ class ControllerEvent(StrictModel):
     current_state: ControllerState
     reason: str
     action: str | None = None
+    target_state: ControllerState | None = None
+    pressure_kinds: tuple[PressureKind, ...] = ()
+    telemetry_age_seconds: float | None = Field(default=None, ge=0)
+    threshold_evidence: tuple[str, ...] = ()
+    consecutive_samples: int = Field(default=0, ge=0)
+    recovery_progress_seconds: float | None = Field(default=None, ge=0)
+    suppression_reason: str | None = None

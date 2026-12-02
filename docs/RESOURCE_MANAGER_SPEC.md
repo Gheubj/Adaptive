@@ -30,6 +30,14 @@ Manual disable is sticky for that controller instance: later observations cannot
 During an explicit managed run, the bounded monitor observes the owned runtime PID while it exists;
 the standalone monitor never claims to inspect another Adaptive process.
 
+## Feedback-controller checkpoint
+
+The Phase 5B controller uses CPU/memory PSI and optional I/O PSI plus available-memory reserve as
+validated evidence. Ordinary changes require consecutive samples and state-dependent exit thresholds;
+critical or stale/missing mandatory telemetry follows a fail-closed path. These defaults are software
+policy values, not hardware-validated optimal thresholds. The controller only reconciles in-process
+session restrictions and never changes OS scheduling or cgroups.
+
 ## Managed session and actions
 
 The opt-in run path uses an internal, process-local `ManagedRuntimeSession`: one worker executes

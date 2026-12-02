@@ -12,6 +12,7 @@ from adaptive_local.resources.admission import AdmissionController
 from adaptive_local.resources.schemas import (
     AdmissionRequest,
     AdmissionStatus,
+    ControllerState,
     PressureState,
     ResourcePolicy,
 )
@@ -130,12 +131,10 @@ class ManagedRuntimeSession:
             )
             self._requests[request.request_id] = request
             if decision.status != AdmissionStatus.ACCEPT:
-                request.state = (
-                    RequestState.DEFERRED
-                    if decision.status == AdmissionStatus.DEFER
-                    else RequestState.REJECTED
-                )
-                request.error = decision.reason
+                # Admission deferral has no reservation and cannot be resumed safely;
+                # never leave it outside the scheduler.
+                request.state = RequestState.REJECTED
+                request.error = f"admission rejected: {decision.reason}"
                 return request.state
             request.state = (
                 RequestState.DEFERRED
@@ -233,6 +232,22 @@ class ManagedRuntimeSession:
             self._wake.notify_all()
             return previous, effective, previous != effective
 
+    def reconcile_controller_state(self, state: ControllerState) -> tuple[bool, bool, bool]:
+        """Apply a complete controller-owned policy, independent of transition history."""
+        with self._wake:
+            previous = (self._background_deferred, self._paused, self._reject_new)
+            desired = {
+                ControllerState.NORMAL: (False, False, False),
+                ControllerState.ELEVATED: (True, False, False),
+                ControllerState.HIGH: (True, True, True),
+                ControllerState.CRITICAL: (True, True, True),
+                ControllerState.RECOVERY: (True, True, True),
+                ControllerState.DISABLED: (False, False, False),
+            }[state]
+            self._background_deferred, self._paused, self._reject_new = desired
+            self._wake.notify_all()
+            return previous
+
     def shutdown(self, timeout: float = 5.0) -> None:
         with self._wake:
             if self._runtime_unloaded:
@@ -293,7 +308,7 @@ class ManagedRuntimeSession:
                     self._wake.notify_all()
 
     def _next_request_locked(self) -> SessionRequest | None:
-        if self._paused:
+        if self._paused or not self._telemetry_healthy:
             return None
         for background in (False, True):  # foreground first; FIFO inside each class
             for request_id in tuple(self._queue):

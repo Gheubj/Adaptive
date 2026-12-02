@@ -215,7 +215,14 @@ def test_controller_events_are_executable_for_each_state():
     session, _runtime = _session()
     executor = ActionExecutor(session)
     controller = ResourceController(
-        ResourcePolicy(enabled=True, safety_reserve_bytes=0, minimum_dwell_seconds=0)
+        ResourcePolicy(
+            enabled=True,
+            safety_reserve_bytes=0,
+            minimum_dwell_seconds=0,
+            consecutive_enter_samples=1,
+            consecutive_exit_samples=1,
+            recovery_stabilization_seconds=0,
+        )
     )
     events = [
         controller.observe(_controller_snapshot(1, 6)),
@@ -237,6 +244,19 @@ def test_controller_events_are_executable_for_each_state():
         assert event is not None
         result = executor.execute(ActionRequest(action=event.action, reason=event.reason))
         assert result.status in {ActionStatus.APPLIED, ActionStatus.SKIPPED}
+    session.shutdown()
+
+
+def test_reconciliation_removes_critical_restrictions_on_elevated():
+    session, _runtime = _session()
+    executor = ActionExecutor(session)
+    executor.reconcile_controller_state(ControllerState.CRITICAL, "critical")
+    assert session.snapshot()["reject_new"] is True
+    executor.reconcile_controller_state(ControllerState.ELEVATED, "elevated")
+    snapshot = session.snapshot()
+    assert snapshot["background_deferred"] is True
+    assert snapshot["reject_new"] is False
+    assert snapshot["paused"] is False
     session.shutdown()
 
 

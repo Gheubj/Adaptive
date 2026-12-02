@@ -30,7 +30,7 @@ from adaptive_local.models import ModelRegistry
 from adaptive_local.optimization.autotune import AutoTuneController, TuneMode, TuneProfile
 from adaptive_local.optimization.autotune.cache import ProfileCache
 from adaptive_local.optimization.autotune.explanation import explain_profile
-from adaptive_local.resources.actions import ActionExecutor, ActionRequest
+from adaptive_local.resources.actions import ActionExecutor
 from adaptive_local.resources.admission import AdmissionController
 from adaptive_local.resources.capabilities import detect_control_capabilities
 from adaptive_local.resources.controller import ResourceController
@@ -480,12 +480,14 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
                 )
                 session.start()
                 executor = ActionExecutor(session)
+                # Initial preflight may already have placed the controller in a restrictive state.
+                executor.reconcile_controller_state(controller.state, "initial controller policy")
 
                 def feedback(resource_snapshot):
                     session.update_telemetry(resource_snapshot.available_ram_bytes.value)
                     event = controller.observe(resource_snapshot)
-                    if event and event.action:
-                        executor.execute(ActionRequest(action=event.action, reason=event.reason))
+                    if event:
+                        executor.reconcile_controller_state(event.current_state, event.reason)
 
                 def monitor_failed(error: str) -> None:
                     session.update_telemetry(None, healthy=False)
