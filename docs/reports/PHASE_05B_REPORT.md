@@ -69,8 +69,12 @@ resource control.
 - Clean-install command `python -m pip install dist/adaptive_local-0.3.0a1-py3-none-any.whl` in a
   new virtual environment: **passed**. `adaptive --version` printed `adaptive 0.3.0a1`; the safe
   `adaptive monitor --once --json` CLI smoke command also passed.
-- Secret scan, final diff checks, and GitHub Python 3.11/3.12 CI are recorded in the PR validation
-  update after the exact committed set is pushed.
+- Secret-pattern scan and final diff checks: **passed**.
+- GitHub Python 3.11/3.12 CI: **not independently confirmed for the final branch SHA**. The push
+  and a REST `workflow_dispatch` request created no run. GitHub only exposes manual dispatch when
+  that trigger already exists on the default branch; changing `main` before PR review is outside this
+  phase's authorization. This is a PR-validation blocker, not a claim that the local acceptance
+  suite passed on Python 3.11.
 
 ## Scientific and operational limitations
 
