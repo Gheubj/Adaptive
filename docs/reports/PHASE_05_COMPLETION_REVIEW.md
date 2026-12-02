@@ -15,6 +15,8 @@
 | FSM recovery/hysteresis incomplete | PARTIALLY FIXED | Thread-safe immediate manual disable is implemented; separate exit thresholds and full recovery stabilization remain pending. |
 | Monitor CLI semantics | FIXED | `--once` emits exactly one sample; otherwise it emits periodic samples at `--interval` until Ctrl-C. Standalone monitor explicitly does not claim visibility into another run. |
 | Capability detection incomplete | PARTIALLY FIXED | Detection remains read-only. Actual cgroup/priority/affinity execution is blocked pending verified permission and reversible scope. |
+| Persistent manual disable | FIXED | `disable()` is sticky; later observations cannot reactivate the controller. |
+| Stateful monitor errors | FIXED | Collector failures are preserved in `ResourceMonitor.error` and stop the bounded thread. |
 
 ## Gap checklist
 

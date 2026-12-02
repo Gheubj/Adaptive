@@ -72,6 +72,31 @@ def test_admission_reserves_atomically_and_releases():
     assert controller.reserved_bytes == 0
 
 
+def test_zero_pending_capacity_allows_immediate_request_but_not_queueing():
+    controller = AdmissionController(ResourcePolicy(safety_reserve_bytes=0, max_pending=0))
+    request = AdmissionRequest(request_id="now", estimated_memory_bytes=1)
+    assert (
+        controller.decide(
+            request,
+            available_bytes=2,
+            pressure="normal",
+            active_requests=0,
+            pending_requests=0,
+        ).status
+        == AdmissionStatus.ACCEPT
+    )
+    assert (
+        controller.decide(
+            AdmissionRequest(request_id="queued", estimated_memory_bytes=1),
+            available_bytes=2,
+            pressure="normal",
+            active_requests=0,
+            pending_requests=1,
+        ).status
+        == AdmissionStatus.REJECT
+    )
+
+
 def test_controller_is_fail_safe_for_unknown_psi():
     controller = ResourceController(ResourcePolicy(enabled=True, minimum_dwell_seconds=0))
     event = controller.observe(_snapshot(10, memory_psi=None, cpu_psi=1))
@@ -83,6 +108,15 @@ def test_controller_disable_is_immediate():
     controller = ResourceController(ResourcePolicy(enabled=False))
     assert controller.state == ControllerState.DISABLED
     assert controller.observe(_snapshot(10, 0, 0)) is None
+
+
+def test_manual_disable_persists_across_future_observations():
+    controller = ResourceController(ResourcePolicy(enabled=True, minimum_dwell_seconds=0))
+    controller.observe(_snapshot(1, 20, 20))
+    assert controller.disable(2) is not None
+    assert controller.state == ControllerState.DISABLED
+    assert controller.observe(_snapshot(3, 0, 0)) is None
+    assert controller.state == ControllerState.DISABLED
 
 
 def test_collect_snapshot_is_read_only_and_complete():

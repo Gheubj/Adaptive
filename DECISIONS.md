@@ -98,3 +98,11 @@ full-response numeric matching and historical evidence remains immutable. A froz
 sanity suite demonstrated a working end-to-end pipeline and a strong model/suite floor effect.
 Profiles require explicit `adaptive run --profile ...`; manual settings win and rejected profiles
 remain unusable. This decision closes Phase 4 and does not authorize Phase 5.
+
+## ADR-0017: Phase 5 remains opt-in and fail-closed
+
+Decision: Resource management may observe and make in-process admission decisions only after
+explicit `--resource-management` opt-in. OS-level actions require a verified Adaptive-owned child,
+permission, a reversible bounded scope, and effective-state verification. In the current host,
+cgroup v2 is detected but no writable delegated scope exists; hardware cgroup validation remains
+blocked and Phase 5 is not complete.

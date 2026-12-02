@@ -51,7 +51,9 @@ class AdmissionController:
                 return self._decision(
                     AdmissionStatus.DEFER, "concurrency limit reached", available_bytes, reserved
                 )
-            if pending_requests >= self._policy.max_pending:
+            if pending_requests > self._policy.max_pending or (
+                self._policy.max_pending == 0 and pending_requests > 0
+            ):
                 return self._decision(
                     AdmissionStatus.REJECT,
                     "pending queue limit reached",

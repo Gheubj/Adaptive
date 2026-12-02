@@ -91,6 +91,7 @@ class LlamaCppAdapter(RuntimeAdapter):
         self._effective_configuration: dict[str, object] | None = None
         self._owned_process: OwnedProcess | None = None
         self._owned_registry = OwnedProcessRegistry()
+        self._registration_cleanup_error: str | None = None
 
     def detect_capabilities(self) -> tuple[RuntimeCapability, ...]:
         status = SupportStatus.DETECTED if self.available() else SupportStatus.UNSUPPORTED
@@ -240,11 +241,17 @@ class LlamaCppAdapter(RuntimeAdapter):
             try:
                 self.process.terminate()
                 self.process.wait(timeout=5)
-            except (OSError, subprocess.SubprocessError):
-                pass
+            except (OSError, subprocess.SubprocessError) as cleanup_error:
+                self._registration_cleanup_error = (
+                    f"{cleanup_error.__class__.__name__}: {cleanup_error}"
+                )
+                # Keep the direct child handle: losing it would prevent a bounded later cleanup.
+                self.lifecycle.transition(LifecycleState.FAILED)
+                raise RuntimeUnavailableError(
+                    "could not establish owned runtime identity; direct-child cleanup incomplete"
+                ) from error
             self.process = None
             self.lifecycle.transition(LifecycleState.FAILED)
-            self.unload()
             raise RuntimeUnavailableError("could not establish owned runtime identity") from error
         self.model = model
         deadline = time.monotonic() + self.load_timeout_seconds

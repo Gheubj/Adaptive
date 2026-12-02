@@ -42,6 +42,7 @@ from adaptive_local.runtimes.errors import RuntimeManagementError
 from adaptive_local.runtimes.installer import RuntimeInstaller
 from adaptive_local.runtimes.llamacpp import LlamaCppAdapter
 from adaptive_local.runtimes.manager import RuntimeManager
+from adaptive_local.runtimes.schemas import RuntimeConfig
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -408,13 +409,31 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
     policy = config.resource_policy.model_copy(update={"enabled": args.resource_management})
     admission = AdmissionController(policy)
     if policy.enabled:
+        estimate = LlamaCppAdapter(
+            runtime_path,
+            threads=requested_threads,
+            context_length=requested_context,
+        ).estimate_memory(
+            RuntimeConfig(
+                model_id=model.model_id,
+                model_path=model.path,
+                cpu_threads=requested_threads,
+                context_size=requested_context,
+                startup_timeout=config.load_timeout_seconds,
+                request_timeout=args.timeout or config.timeout_seconds,
+            )
+        )
+        if estimate.maximum_bytes is None:
+            raise InsufficientResourcesError(
+                f"resource policy deferred: runtime memory estimate is unknown ({estimate.source})"
+            )
         snapshot = collect_snapshot()
         controller = ResourceController(policy)
         event = controller.observe(snapshot)
         decision = admission.decide(
             AdmissionRequest(
                 request_id="local-run",
-                estimated_memory_bytes=model.path.stat().st_size,
+                estimated_memory_bytes=estimate.maximum_bytes,
             ),
             available_bytes=snapshot.available_ram_bytes.value,
             pressure=controller.classify(snapshot),

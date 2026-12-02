@@ -22,12 +22,14 @@ class ResourceController:
         self._transition_times: deque[float] = deque()
         self.events: deque[ControllerEvent] = deque(maxlen=256)
         self._lock = threading.Lock()
+        self._manually_disabled = False
 
     def disable(self, now: float) -> ControllerEvent | None:
         """Immediately disable decisions; manual disable bypasses dwell/rate limits."""
         with self._lock:
             if self.state == ControllerState.DISABLED:
                 return None
+            self._manually_disabled = True
             previous = self.state
             self.state = ControllerState.DISABLED
             event = ControllerEvent(
@@ -45,7 +47,7 @@ class ResourceController:
             return self._observe_locked(snapshot)
 
     def _observe_locked(self, snapshot: ResourceSnapshot) -> ControllerEvent | None:
-        if not self.policy.enabled:
+        if self._manually_disabled or not self.policy.enabled:
             return self._transition(
                 snapshot.monotonic_seconds, ControllerState.DISABLED, "policy disabled"
             )

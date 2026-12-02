@@ -26,6 +26,10 @@ The controller has `normal`, `elevated`, `high`, `critical`, `recovery`, and `di
 Thresholds, dwell time, and transition-rate limits live in `ResourcePolicy`. It produces an
 explainable event rather than performing an implicit operating-system action.
 
+Manual disable is sticky for that controller instance: later observations cannot reactivate it.
+During an explicit managed run, the bounded monitor observes the owned runtime PID while it exists;
+the standalone monitor never claims to inspect another Adaptive process.
+
 ## Ownership and controls
 
 Adaptive records PID, creation time, and process group only for a `Popen` child it started. Before

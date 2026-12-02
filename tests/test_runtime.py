@@ -133,6 +133,21 @@ def test_registration_failure_cleans_direct_child_handle(tmp_path, monkeypatch):
     process.wait.assert_called_once_with(timeout=5)
 
 
+def test_registration_failure_keeps_direct_handle_on_cleanup_timeout(tmp_path, monkeypatch):
+    runtime, model = setup_runtime(tmp_path)
+    process = Mock()
+    process.wait.side_effect = TimeoutError("still alive")
+    monkeypatch.setattr("subprocess.Popen", lambda *args, **kwargs: process)
+    monkeypatch.setattr(
+        "adaptive_local.resources.ownership.OwnedProcessRegistry.register",
+        lambda _self, _process: (_ for _ in ()).throw(ValueError("identity unavailable")),
+    )
+    with pytest.raises(RuntimeUnavailableError, match="cleanup incomplete"):
+        runtime.load(model)
+    assert runtime.process is process
+    assert runtime._registration_cleanup_error is not None
+
+
 def test_runtime_unload_recovers_after_unexpected_process_exit(tmp_path):
     runtime, _model = setup_runtime(tmp_path)
     process = Mock()

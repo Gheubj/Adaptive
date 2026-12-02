@@ -92,6 +92,7 @@ class ResourceMonitor:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._error: str | None = None
 
     def sample_once(self) -> ResourceSnapshot:
         snapshot = collect_snapshot(self.runtime_pid)
@@ -104,6 +105,11 @@ class ResourceMonitor:
     def snapshots(self) -> tuple[ResourceSnapshot, ...]:
         with self._lock:
             return tuple(self._history)
+
+    @property
+    def error(self) -> str | None:
+        with self._lock:
+            return self._error
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -120,8 +126,10 @@ class ResourceMonitor:
         while not self._stop.is_set():
             try:
                 self.sample_once()
-            except Exception:
-                # A collector failure must not leave an unjoinable background sampler.
+            except Exception as error:
+                # A collector failure is observable and must not leave an unjoinable sampler.
+                with self._lock:
+                    self._error = f"{error.__class__.__name__}: {error}"
                 self._stop.set()
                 return
             self._stop.wait(self.interval_seconds)
