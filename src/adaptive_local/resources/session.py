@@ -162,13 +162,21 @@ class ManagedRuntimeSession:
             accepted = self.runtime.cancel()
         except Exception as error:
             with self._wake:
-                request.cancellation_requested, request.state = False, RequestState.RUNNING
-                request.error = f"cancellation failed: {error.__class__.__name__}: {error}"
+                # Generation may have reached a terminal state while the runtime was
+                # processing the cancellation request.  Never resurrect it or let a
+                # late cancellation failure overwrite that terminal result.
+                if request.state not in _TERMINAL and self._active_id == request_id:
+                    request.cancellation_requested, request.state = False, RequestState.RUNNING
+                    request.error = f"cancellation failed: {error.__class__.__name__}: {error}"
             return False
         if not accepted:
             with self._wake:
-                request.cancellation_requested, request.state = False, RequestState.RUNNING
-                request.error = "runtime declined cancellation"
+                # See the exception path above: cancellation is concurrent with the
+                # worker, so only restore RUNNING while this is still the active,
+                # non-terminal request.
+                if request.state not in _TERMINAL and self._active_id == request_id:
+                    request.cancellation_requested, request.state = False, RequestState.RUNNING
+                    request.error = "runtime declined cancellation"
             return False
         return True
 

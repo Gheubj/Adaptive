@@ -505,6 +505,11 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
                     on_error=monitor_failed,
                 )
                 monitor.start()
+            if policy.enabled and session is None:
+                raise RuntimeError(
+                    "managed resource execution requires a running local runtime process; "
+                    "refusing unmanaged fallback"
+                )
             if policy.enabled and session:
                 submitted = session.submit(
                     SessionRequest(

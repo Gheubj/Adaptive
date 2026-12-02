@@ -13,7 +13,8 @@ from adaptive_local.resources.schemas import (
     ResourcePolicy,
     ResourceSnapshot,
 )
-from adaptive_local.resources.session import ManagedRuntimeSession
+from adaptive_local.resources.session import ManagedRuntimeSession, RequestState, SessionRequest
+from adaptive_local.runtimes.base import GenerationRequest
 from tests.test_resource_session import TestRuntime
 
 
@@ -96,3 +97,100 @@ def test_coordinator_rejects_duplicate_and_future_telemetry():
     coordinator.observe(_snapshot(3, 0))
     assert session.snapshot()["telemetry_healthy"] is False
     session.shutdown()
+
+
+def _wait_for_state(session: ManagedRuntimeSession, request_id: str, state: RequestState) -> None:
+    """Bound deterministic adapter hand-offs without relying on arbitrary sleeps."""
+    import time
+
+    deadline = time.monotonic() + 1
+    while time.monotonic() < deadline:
+        request = session.status(request_id)
+        if request is not None and request.state == state:
+            return
+        time.sleep(0.005)
+    raise AssertionError(f"{request_id} did not reach {state.value}")
+
+
+def test_production_feedback_chain_defers_then_recovers_background_work():
+    """Acceptance trace through the real coordinator, controller, executor and session.
+
+    The adapter is intentionally instrumented with a gate: the foreground request stays
+    active while policy moves through every pressure state, so this proves that controls
+    restrict future work rather than interrupting an already admitted foreground call.
+    """
+    clock = [1.0]
+    runtime = TestRuntime()
+    policy = ResourcePolicy(
+        enabled=True,
+        safety_reserve_bytes=0,
+        max_pending=4,
+        minimum_dwell_seconds=0,
+        consecutive_enter_samples=2,
+        consecutive_exit_samples=2,
+        recovery_stabilization_seconds=0,
+        action_cooldown_seconds=0,
+        max_telemetry_age_seconds=30,
+    )
+    session = ManagedRuntimeSession(
+        runtime, LocalModel("test", Path("model.gguf")), policy, available_bytes=100
+    )
+    session.start()
+    coordinator = FeedbackCoordinator(
+        ResourceController(policy), ActionExecutor(session), session, clock=lambda: clock[0]
+    )
+
+    def observe(at: float, pressure: float):
+        clock[0] = at
+        return coordinator.observe(_snapshot(at, pressure))
+
+    # NORMAL, then a one-sample elevated spike that must not change policy.
+    assert observe(1, 0) is None
+    assert observe(2, 6) is None
+    assert session.controller_restrictions() == (False, False, False)
+    assert observe(3, 0) is None
+
+    foreground = SessionRequest("foreground", GenerationRequest("foreground"), 10)
+    assert session.submit(foreground) == RequestState.ADMITTED
+    _wait_for_state(session, "foreground", RequestState.RUNNING)
+    assert runtime.calls == ["foreground"]
+
+    # Sustained pressure enters ELEVATED.  Background work is admitted with its
+    # reservation but is held by the production scheduler.
+    assert observe(4, 6) is None
+    elevated = observe(5, 6)
+    assert elevated is not None and elevated.current_state.value == "elevated"
+    assert session.controller_restrictions() == (True, False, False)
+    background = SessionRequest("background", GenerationRequest("background"), 10, background=True)
+    assert session.submit(background) == RequestState.DEFERRED
+    assert session.snapshot()["reserved_bytes"] == 20
+
+    # HIGH stops future admissions/scheduling; CRITICAL keeps those restrictions.
+    assert observe(6, 16) is None
+    high = observe(7, 16)
+    assert high is not None and high.current_state.value == "high"
+    assert session.controller_restrictions() == (True, True, True)
+    assert (
+        session.submit(SessionRequest("blocked", GenerationRequest("blocked"), 10))
+        == RequestState.REJECTED
+    )
+    critical = observe(8, 40)
+    assert critical is not None and critical.current_state.value == "critical"
+    assert session.controller_restrictions() == (True, True, True)
+
+    # Recovery is intentionally restrictive until stable normal telemetry arrives.
+    recovery = observe(9, 0)
+    assert recovery is not None and recovery.current_state.value == "recovery"
+    assert session.controller_restrictions() == (True, True, True)
+    assert observe(10, 0) is None
+    normal = observe(11, 0)
+    assert normal is not None and normal.current_state.value == "normal"
+    assert session.controller_restrictions() == (False, False, False)
+
+    runtime.gate.set()
+    _wait_for_state(session, "foreground", RequestState.COMPLETED)
+    _wait_for_state(session, "background", RequestState.COMPLETED)
+    assert runtime.calls == ["foreground", "background"]
+    assert session.snapshot()["reserved_bytes"] == 0
+    session.shutdown()
+    assert runtime.loaded is False

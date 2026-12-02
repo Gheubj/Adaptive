@@ -2,8 +2,10 @@
 
 ## Status
 
-**IN PROGRESS.** The controller foundation and deterministic traces are implemented; Phase 5 remains
-`IN PROGRESS`. This report must not be read as real-hardware resource-control evidence.
+**PHASE 5B COMPLETE — BEHAVIORAL ACCEPTANCE PASSED.** This conclusion is limited to deterministic,
+in-process software behavior. It is not real-hardware resource-control evidence, does not validate
+the configured thresholds on consumer devices, and does not claim cgroup, scheduler, or OS-level
+resource control.
 
 ## Implemented software controls
 
@@ -25,7 +27,7 @@
   manual disable. Disable restores only controller-owned restrictions; telemetry fail-closed state
   remains active until valid telemetry is observed.
 
-## Deterministic evidence
+## Acceptance matrix
 
 - `tests/test_resources.py::test_controller_requires_sustained_pressure_and_hysteresis` covers a
   transient spike, sustained HIGH evidence, and an exit-band oscillation.
@@ -33,12 +35,48 @@
   immediate critical escalation and stale telemetry.
 - `tests/test_resource_session.py::test_reconciliation_removes_critical_restrictions_on_elevated`
   verifies path-independent effective session policy.
-- `tests/test_feedback.py` uses the production coordinator with a deterministic clock to verify
-  initial reconciliation, critical cooldown bypass, sticky disable, telemetry silence, duplicate
-  timestamps and future telemetry behavior.
+- `tests/test_feedback.py::test_production_feedback_chain_defers_then_recovers_background_work`
+  runs the production `FeedbackCoordinator`, `ResourceController`, `ActionExecutor`, and
+  `ManagedRuntimeSession` with an instrumented adapter through `NORMAL → transient spike → ELEVATED
+  → HIGH → CRITICAL → RECOVERY → NORMAL`. It verifies foreground continuity, background deferral and
+  resumption, admission restrictions, reservation release, and clean shutdown.
+- `tests/test_phase5b_failure_concurrency.py::test_escalation_failure_fails_closed_and_retries_are_rate_limited`,
+  `::test_recovery_restoration_failure_preserves_restrictions_until_a_retry_succeeds`, and
+  `::test_manual_disable_restoration_failure_is_truthful_and_retryable` cover escalation,
+  recovery, and manual-disable action failures. A failed escalation applies a conservative
+  in-process restriction set; automatic failed retries obey cooldown; effective state remains
+  truthful until restoration succeeds.
+- `tests/test_phase5b_failure_concurrency.py::test_disable_racing_observation_and_action_leaves_no_stale_autonomous_state`,
+  `::test_disable_racing_recovery_cannot_reapply_restrictions_after_disable`,
+  `::test_late_cancellation_failure_cannot_overwrite_terminal_state_or_next_request`, and
+  `::test_shutdown_never_unloads_runtime_while_generation_remains_active` use deterministic
+  barriers/events for disable/action/recovery races, late cancellation, and active-generation
+  cleanup safety.
+- `tests/test_cli.py` contains the managed startup matrix: NORMAL and ELEVATED execution, HIGH
+  terminal rejection, CRITICAL and unknown-telemetry preflight rejection, insufficient-memory
+  rejection before runtime startup, refusal of a managed-to-unmanaged fallback, and unchanged
+  ordinary unmanaged CLI execution.
 
-## Remaining Phase 5B work before completion
+## Validation results
 
-CLI-level synthetic startup/recovery traces, action-cooldown diagnostics, manual-disable race traces,
-and the complete end-to-end feedback scenario still require implementation and evidence. No Phase 5B
-completion claim is made by this checkpoint.
+- Full suite: **150 passed, 1 skipped** (151 collected).
+- Focused Phase 5B failure/concurrency suite: **7 passed**.
+- Ruff lint and formatting checks: **passed**.
+- Coverage command `python -m pytest --cov=adaptive_local --cov-report=term-missing -q`:
+  **150 passed, 1 skipped; 81% total coverage** (Python 3.12).
+- Packaging command `python -m build`: **passed**, producing
+  `adaptive_local-0.3.0a1-py3-none-any.whl` and `adaptive_local-0.3.0a1.tar.gz`.
+- Clean-install command `python -m pip install dist/adaptive_local-0.3.0a1-py3-none-any.whl` in a
+  new virtual environment: **passed**. `adaptive --version` printed `adaptive 0.3.0a1`; the safe
+  `adaptive monitor --once --json` CLI smoke command also passed.
+- Secret scan, final diff checks, and GitHub Python 3.11/3.12 CI are recorded in the PR validation
+  update after the exact committed set is pushed.
+
+## Scientific and operational limitations
+
+- This phase deliberately performs only process-owned, in-memory controls. It does not change OS
+  scheduling, cgroups, process priority, or hardware limits.
+- The policy thresholds are conservative configuration defaults, not learned values or validated
+  performance recommendations.
+- Acceptance tests use a deterministic adapter; a separate real-hardware experiment would be
+  required before making hardware-performance claims.

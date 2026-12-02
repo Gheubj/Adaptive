@@ -81,7 +81,9 @@ class FeedbackCoordinator:
             self._disabled = True
             event = self.controller.disable(self._clock())
             self._desired = ControllerState.DISABLED
-            return self._reconcile(self._clock(), event, bypass=True)
+            # A second explicit disable is an owner-directed restoration retry, not
+            # an autonomous retry.  It must be allowed even after a failed restore.
+            return self._reconcile(self._clock(), event, bypass=True, force_retry=True)
 
     def shutdown(self) -> None:
         with self._lock:
@@ -102,14 +104,23 @@ class FeedbackCoordinator:
             }
 
     def _reconcile(
-        self, now: float, event: ControllerEvent | None, *, bypass: bool
+        self,
+        now: float,
+        event: ControllerEvent | None,
+        *,
+        bypass: bool,
+        force_retry: bool = False,
     ) -> ActionResult | None:
         if self._desired == self._effective and not self._last_failure:
             return None
+        # Critical escalation may bypass a successful action cooldown, but a failed
+        # action is never retried in a tight loop.  The session is made conservative
+        # below while the retry remains rate-limited.
         if (
-            not bypass
-            and self._last_attempt is not None
+            self._last_attempt is not None
             and now - self._last_attempt < self.controller.policy.action_cooldown_seconds
+            and (not bypass or self._last_failure is not None)
+            and not force_retry
         ):
             self._diagnostics.append(
                 {"at": now, "kind": "cooldown", "desired": self._desired.value}
@@ -123,6 +134,29 @@ class FeedbackCoordinator:
             self._effective, self._last_success, self._last_failure = self._desired, now, None
         else:
             self._last_failure = result.failure or "reconciliation failed"
+            # A failed pressure escalation must not leave the session permissive.
+            # The normal mutation path is the executor; this direct in-process call
+            # is a fail-closed contingency only.  Restoration failures retain the
+            # last restrictive effective state rather than claiming a restore.
+            if self._desired in {
+                ControllerState.ELEVATED,
+                ControllerState.HIGH,
+                ControllerState.CRITICAL,
+            }:
+                try:
+                    self.session.reconcile_controller_state(ControllerState.CRITICAL)
+                    self._effective = ControllerState.CRITICAL
+                    self._diagnostics.append(
+                        {"at": now, "kind": "conservative_fallback", "state": "critical"}
+                    )
+                except (TypeError, ValueError, RuntimeError) as fallback_error:
+                    self._diagnostics.append(
+                        {
+                            "at": now,
+                            "kind": "conservative_fallback_failed",
+                            "failure": f"{fallback_error.__class__.__name__}: {fallback_error}",
+                        }
+                    )
         self._diagnostics.append(
             {
                 "at": now,
