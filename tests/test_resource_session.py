@@ -4,6 +4,8 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
+
 from adaptive_local.models import LocalModel
 from adaptive_local.resources.actions import (
     ActionExecutor,
@@ -13,6 +15,7 @@ from adaptive_local.resources.actions import (
     action_for_controller_state,
 )
 from adaptive_local.resources.controller import ResourceController
+from adaptive_local.resources.monitor import ResourceMonitor
 from adaptive_local.resources.schemas import (
     ControllerState,
     Metric,
@@ -234,4 +237,48 @@ def test_controller_events_are_executable_for_each_state():
         assert event is not None
         result = executor.execute(ActionRequest(action=event.action, reason=event.reason))
         assert result.status in {ActionStatus.APPLIED, ActionStatus.SKIPPED}
+    session.shutdown()
+
+
+def test_shutdown_timeout_does_not_unload_live_runtime():
+    session, runtime = _session()
+    assert (
+        session.submit(SessionRequest("active", GenerationRequest("active"), 10))
+        == RequestState.ADMITTED
+    )
+    _wait(session, "active", RequestState.RUNNING)
+    with pytest.raises(RuntimeError, match="worker did not stop"):
+        session.shutdown(timeout=0.01)
+    assert runtime.loaded
+    runtime.gate.set()
+    _wait(session, "active", RequestState.CANCELLED)
+    session.shutdown()
+    assert not runtime.loaded
+
+
+def test_monitor_failure_fails_closed_for_future_admissions():
+    session, _runtime = _session()
+    observed: list[str] = []
+
+    def failed_collector(*_args, **_kwargs):
+        raise RuntimeError("collector unavailable")
+
+    monitor = ResourceMonitor(
+        interval_seconds=0.01,
+        collector=failed_collector,
+        on_error=lambda error: (
+            observed.append(error),
+            session.update_telemetry(None, healthy=False),
+        ),
+    )
+    monitor.start()
+    deadline = time.monotonic() + 1
+    while monitor.error is None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert monitor.error and observed
+    assert (
+        session.submit(SessionRequest("blocked", GenerationRequest("x"), 1))
+        == RequestState.REJECTED
+    )
+    monitor.stop()
     session.shutdown()

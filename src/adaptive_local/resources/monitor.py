@@ -85,6 +85,7 @@ class ResourceMonitor:
         runtime_pid: int | None = None,
         on_snapshot: Callable[[ResourceSnapshot], None] | None = None,
         on_error: Callable[[str], None] | None = None,
+        collector: Callable[..., ResourceSnapshot] = collect_snapshot,
     ):
         if interval_seconds <= 0:
             raise ValueError("interval_seconds must be positive")
@@ -94,6 +95,7 @@ class ResourceMonitor:
         self.runtime_pid = runtime_pid
         self._on_snapshot = on_snapshot
         self._on_error = on_error
+        self._collector = collector
         self._history: deque[ResourceSnapshot] = deque(maxlen=history_size)
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -102,7 +104,7 @@ class ResourceMonitor:
         self._observed_process = psutil.Process(runtime_pid) if runtime_pid is not None else None
 
     def sample_once(self) -> ResourceSnapshot:
-        snapshot = collect_snapshot(self.runtime_pid, observed_process=self._observed_process)
+        snapshot = self._collector(self.runtime_pid, observed_process=self._observed_process)
         with self._lock:
             self._history.append(snapshot)
         if self._on_snapshot:

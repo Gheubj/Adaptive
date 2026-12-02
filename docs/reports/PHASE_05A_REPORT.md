@@ -22,7 +22,7 @@ acceptance result. Phase 5 remains `IN PROGRESS`.
 
 ## Executed evidence
 
-The targeted Phase 5A suite passed after the fixes: **23 passed** (`test_resource_session.py`,
+The targeted Phase 5A suite passed after the fixes: **25 passed** (`test_resource_session.py`,
 `test_resources.py`, and `test_runtime.py`). It includes a real software control chain of
 controller event → typed action → executor → managed session → deterministic RuntimeAdapter.
 No model weights, cgroups, or external inference were used.
