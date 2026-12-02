@@ -1,3 +1,4 @@
+import subprocess
 from unittest.mock import Mock
 
 import pytest
@@ -124,6 +125,9 @@ def test_registration_failure_cleans_direct_child_handle(tmp_path, monkeypatch):
     process.poll.return_value = None
     monkeypatch.setattr("subprocess.Popen", lambda *args, **kwargs: process)
     monkeypatch.setattr(
+        "adaptive_local.runtimes.llamacpp.adapter._free_loopback_port", lambda: 18080
+    )
+    monkeypatch.setattr(
         "adaptive_local.resources.ownership.OwnedProcessRegistry.register",
         lambda _self, _process: (_ for _ in ()).throw(ValueError("identity unavailable")),
     )
@@ -136,8 +140,12 @@ def test_registration_failure_cleans_direct_child_handle(tmp_path, monkeypatch):
 def test_registration_failure_keeps_direct_handle_on_cleanup_timeout(tmp_path, monkeypatch):
     runtime, model = setup_runtime(tmp_path)
     process = Mock()
-    process.wait.side_effect = TimeoutError("still alive")
+    process.poll.return_value = None
+    process.wait.side_effect = subprocess.TimeoutExpired("llama-server", 5)
     monkeypatch.setattr("subprocess.Popen", lambda *args, **kwargs: process)
+    monkeypatch.setattr(
+        "adaptive_local.runtimes.llamacpp.adapter._free_loopback_port", lambda: 18080
+    )
     monkeypatch.setattr(
         "adaptive_local.resources.ownership.OwnedProcessRegistry.register",
         lambda _self, _process: (_ for _ in ()).throw(ValueError("identity unavailable")),
@@ -146,6 +154,10 @@ def test_registration_failure_keeps_direct_handle_on_cleanup_timeout(tmp_path, m
         runtime.load(model)
     assert runtime.process is process
     assert runtime._registration_cleanup_error is not None
+    process.wait.side_effect = None
+    runtime.unload()
+    assert runtime.process is None
+    assert process.terminate.call_count == 2
 
 
 def test_runtime_unload_recovers_after_unexpected_process_exit(tmp_path):

@@ -1,37 +1,43 @@
-# Phase 5A — Managed Session and Action Executor
+# Phase 5A — Final Hardening Report
 
 ## Status
 
-**PHASE 5A COMPLETE** as a software-only work package. Phase 5 remains `IN PROGRESS`.
+**PHASE 5A COMPLETE — BEHAVIORAL ACCEPTANCE PASSED.** This is a software-only
+acceptance result. Phase 5 remains `IN PROGRESS`.
 
-| Acceptance criterion | Status | Evidence |
+## Independent-review findings
+
+| Finding | Status | Source and regression evidence |
 |---|---|---|
-| Runtime session executes requests | PASS | `resources/session.py`; `test_resource_session.py` |
-| Multiple requests and tracking | PASS | bounded queue and explicit request states |
-| Queue capacity / zero queue semantics | PASS | `AdmissionController` tests plus session queue tests |
-| Cancellation and terminal states | PASS | session cancellation test |
-| Reservation cleanup | PASS | end-to-end session test verifies zero reserved bytes |
-| Actions modify real behavior | PASS | executor defers and resumes background work |
-| Controller-to-session integration | PASS | opt-in CLI monitor callback maps controller action to executor |
-| Deferred background resumes | PASS | end-to-end integration test |
-| Default inference compatibility | PASS | resource management stays explicit opt-in |
-| Full hysteresis/restart/idle unload | OUT OF SCOPE | deferred to later Phase 5 work package |
+| Incompatible controller action strings | FIXED | `resources/actions.py` owns `CONTROLLER_ACTIONS`; `controller.py` emits only compatible action values; `test_controller_events_are_executable_for_each_state` covers normal, elevated, high, critical, recovery, and disabled. |
+| Session policy did not update admission | FIXED | `AdmissionController.update_policy()` and `ManagedRuntimeSession.apply_action()` update the same effective policy under locks. |
+| Active work counted as zero | FIXED | `session.py:submit()` passes actual active and pending counts. The one-worker scheduler uses queue capacity as its executable concurrency boundary. |
+| Cancellation could be overwritten | FIXED | `CANCELLING`, immutable terminal states, delayed reservation release, and `test_cancel_active_preserves_terminal_state_and_reservation`. |
+| Shutdown could unload below a live worker | FIXED | `shutdown()` joins before unload, records an error and raises on timeout; repeated successful shutdown is idempotent. |
+| Queue capacity and priority incomplete | FIXED | Queue capacity is atomic; foreground is selected before background while preserving FIFO within a class. `test_queue_capacity_and_foreground_priority` covers a held active worker and full queue. |
+| Queued/deferred deadlines leaked | FIXED | `TIMED_OUT` terminal state and reservation cleanup are checked by `test_expired_deferred_request_releases_reservation`. |
+| Initial memory observation was reused | FIXED | `update_telemetry()` receives fresh monitor observations; telemetry failure rejects future work conservatively. |
+| Stateful process CPU sampling | FIXED | `ResourceMonitor` retains its `psutil.Process` across samples. |
+| Registration-cleanup retry was incomplete | FIXED | `llamacpp/adapter.py` retries only the exact retained direct child; the regression uses `subprocess.TimeoutExpired`. |
 
-## End-to-end execution evidence
+## Executed evidence
 
-The deterministic software integration test starts an instrumented RuntimeAdapter, runs foreground
-request A, applies `DEFER_BACKGROUND`, submits background request B, completes A, applies
-`RESUME_BACKGROUND`, completes B, verifies reservations are zero, and shuts down the worker/runtime.
-This is not a hardware performance result.
+The targeted Phase 5A suite passed after the fixes: **23 passed** (`test_resource_session.py`,
+`test_resources.py`, and `test_runtime.py`). It includes a real software control chain of
+controller event → typed action → executor → managed session → deterministic RuntimeAdapter.
+No model weights, cgroups, or external inference were used.
 
-## Source files
+## Important limits
 
-- `src/adaptive_local/resources/session.py`
-- `src/adaptive_local/resources/actions.py`
-- `src/adaptive_local/cli/main.py`
-- `tests/test_resource_session.py`
+- The runtime has one generation worker. `SET_ADMISSION_LIMIT` above one is therefore reported
+  as skipped rather than falsely claiming increased executable concurrency.
+- Llama.cpp cancellation stops its backend. The session never claims a request can continue after
+  that cancellation; a future restart/recovery policy belongs to Phase 5B+.
+- Memory estimates remain low-confidence planning values, not exact allocations or OOM guarantees.
+- A monitor error fails closed for future admissions. It does not perform OS-level control.
 
 ## Remaining Phase 5 work
 
-No cgroup or OS-level control is included. Full recovery hysteresis, safe restart, idle unloading,
-affinity, and real A/B/C hardware validation remain outside Phase 5A and keep the parent phase open.
+Phase 5B–5E still need the full hysteresis/recovery design, backend restart orchestration, idle
+unload policy, affinity/cgroup work where delegation exists, and real hardware A/B/C validation.
+Those items are not implemented or claimed here.

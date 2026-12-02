@@ -3,6 +3,7 @@ from __future__ import annotations
 import threading
 from collections import deque
 
+from adaptive_local.resources.actions import action_for_controller_state
 from adaptive_local.resources.schemas import (
     ControllerEvent,
     ControllerState,
@@ -37,7 +38,7 @@ class ResourceController:
                 previous_state=previous,
                 current_state=ControllerState.DISABLED,
                 reason="manual disable",
-                action="monitoring_only",
+                action=action_for_controller_state(ControllerState.DISABLED).value,
             )
             self.events.append(event)
             return event
@@ -115,13 +116,7 @@ class ResourceController:
         self.state = target
         self._last_transition = now
         self._transition_times.append(now)
-        action = {
-            ControllerState.ELEVATED: "defer_background",
-            ControllerState.HIGH: "reduce_concurrency",
-            ControllerState.CRITICAL: "reject_admission",
-            ControllerState.RECOVERY: "hold_recovery",
-            ControllerState.DISABLED: "monitoring_only",
-        }.get(target)
+        action = action_for_controller_state(target).value
         event = ControllerEvent(
             monotonic_seconds=now,
             previous_state=previous,

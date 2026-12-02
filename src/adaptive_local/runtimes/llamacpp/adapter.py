@@ -480,11 +480,19 @@ class LlamaCppAdapter(RuntimeAdapter):
         if process and process.poll() is None:
             if self.lifecycle.state not in {LifecycleState.STOPPING, LifecycleState.CANCELLING}:
                 self.lifecycle.transition(LifecycleState.STOPPING)
-            self._signal_owned(process, signal.SIGTERM)
+            # A registration failure retains only the exact direct Popen child.  It is
+            # safe to retry bounded direct-child cleanup, but never to signal by PID.
+            if self._owned_process is None and self._registration_cleanup_error:
+                process.terminate()
+            else:
+                self._signal_owned(process, signal.SIGTERM)
             try:
                 process.wait(10)
             except subprocess.TimeoutExpired:
-                self._signal_owned(process, signal.SIGKILL)
+                if self._owned_process is None and self._registration_cleanup_error:
+                    process.kill()
+                else:
+                    self._signal_owned(process, signal.SIGKILL)
                 process.wait(5)
         elif process and self.lifecycle.state not in {
             LifecycleState.FAILED,

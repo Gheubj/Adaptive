@@ -45,13 +45,17 @@ def _psi(path: Path) -> PsiSample:
         return PsiSample(status=MetricStatus.UNAVAILABLE, source=str(path))
 
 
-def collect_snapshot(runtime_pid: int | None = None) -> ResourceSnapshot:
+def collect_snapshot(
+    runtime_pid: int | None = None, *, observed_process: psutil.Process | None = None
+) -> ResourceSnapshot:
     process, memory, swap = psutil.Process(), psutil.virtual_memory(), psutil.swap_memory()
     try:
         load = os.getloadavg()[0]
     except OSError:
         load = None
-    observed = psutil.Process(runtime_pid) if runtime_pid is not None else process
+    observed = observed_process or (
+        psutil.Process(runtime_pid) if runtime_pid is not None else process
+    )
     try:
         rss, process_cpu = observed.memory_info().rss, observed.cpu_percent(interval=None)
     except psutil.Error:
@@ -80,6 +84,7 @@ class ResourceMonitor:
         *,
         runtime_pid: int | None = None,
         on_snapshot: Callable[[ResourceSnapshot], None] | None = None,
+        on_error: Callable[[str], None] | None = None,
     ):
         if interval_seconds <= 0:
             raise ValueError("interval_seconds must be positive")
@@ -88,14 +93,16 @@ class ResourceMonitor:
         self.interval_seconds = interval_seconds
         self.runtime_pid = runtime_pid
         self._on_snapshot = on_snapshot
+        self._on_error = on_error
         self._history: deque[ResourceSnapshot] = deque(maxlen=history_size)
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._error: str | None = None
+        self._observed_process = psutil.Process(runtime_pid) if runtime_pid is not None else None
 
     def sample_once(self) -> ResourceSnapshot:
-        snapshot = collect_snapshot(self.runtime_pid)
+        snapshot = collect_snapshot(self.runtime_pid, observed_process=self._observed_process)
         with self._lock:
             self._history.append(snapshot)
         if self._on_snapshot:
@@ -130,6 +137,8 @@ class ResourceMonitor:
                 # A collector failure is observable and must not leave an unjoinable sampler.
                 with self._lock:
                     self._error = f"{error.__class__.__name__}: {error}"
+                if self._on_error:
+                    self._on_error(self._error)
                 self._stop.set()
                 return
             self._stop.wait(self.interval_seconds)

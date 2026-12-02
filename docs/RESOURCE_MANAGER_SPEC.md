@@ -34,10 +34,19 @@ the standalone monitor never claims to inspect another Adaptive process.
 
 The opt-in run path uses an internal, process-local `ManagedRuntimeSession`: one worker executes
 requests through the existing RuntimeAdapter while a bounded queue tracks explicit request states.
-Foreground and background requests share reservation accounting; deferred background work remains
-queued until a `RESUME_BACKGROUND` action. `ActionExecutor` changes only in-process session state
-(admission pause/reject, background deferral, and admission limit). It performs no operating-system
-control. Accounting is not coordinated across separate Adaptive CLI processes.
+Foreground work is selected before eligible background work (FIFO within each class); a running
+generation is never interrupted for priority. Deferred background work remains queued until a
+`RESUME_BACKGROUND` action. Pending/deferred requests with elapsed monotonic deadlines become
+`timed_out` and release their reservation.
+
+`ActionExecutor` changes only in-process session state. A single typed mapping connects controller
+states to actions: normal/disabled restore controller-owned restrictions, elevated defers background,
+high/recovery pause admission, and critical rejects new requests. Fresh telemetry updates future
+admission; a monitor failure rejects future work rather than appearing healthy. Cancellation retains
+its reservation until the worker has stopped, and shutdown refuses to unload below a live worker.
+The one-worker runtime cannot provide meaningful concurrency above one, so such a request is skipped
+rather than overstated. It performs no operating-system control. Accounting is not coordinated across
+separate Adaptive CLI processes.
 
 ## Ownership and controls
 
@@ -54,6 +63,8 @@ or global-system setting is changed in this release.
 
 - No GPU/VRAM, thermal, battery, or network telemetry is claimed as supported control input.
 - The model memory estimate is conservative and not a runtime-reported allocation.
+- Foreground priority can starve background work under sustained foreground load; callers should use
+  bounded deadlines for background work.
 - The controller is not a trained model and does not promise lower latency or higher throughput.
 - This code has unit tests and local telemetry validation, not a completed real-hardware A/B/C
   resource-control experiment. It must not be presented as an experimentally validated optimizer.

@@ -3,7 +3,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
-from adaptive_local.resources.schemas import StrictModel
+from adaptive_local.resources.schemas import ControllerState, StrictModel
 
 if TYPE_CHECKING:
     from adaptive_local.resources.session import ManagedRuntimeSession
@@ -24,6 +24,22 @@ class ActionStatus(StrEnum):
     SKIPPED = "skipped"
     FAILED = "failed"
     REVERTED = "reverted"
+
+
+# This is the only translation from controller state to a session action.  The
+# controller remains policy-only; the executor remains the sole mutating layer.
+CONTROLLER_ACTIONS: dict[ControllerState, ActionType] = {
+    ControllerState.NORMAL: ActionType.RESTORE_POLICY,
+    ControllerState.ELEVATED: ActionType.DEFER_BACKGROUND,
+    ControllerState.HIGH: ActionType.PAUSE_ADMISSION,
+    ControllerState.CRITICAL: ActionType.REJECT_NEW_REQUESTS,
+    ControllerState.RECOVERY: ActionType.PAUSE_ADMISSION,
+    ControllerState.DISABLED: ActionType.RESTORE_POLICY,
+}
+
+
+def action_for_controller_state(state: ControllerState) -> ActionType:
+    return CONTROLLER_ACTIONS[state]
 
 
 class ActionRequest(StrictModel):

@@ -455,6 +455,8 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
         seed=args.seed,
         timeout_seconds=args.timeout or config.timeout_seconds,
     )
+    if policy.enabled and args.stream:
+        raise ValueError("streaming is not yet supported with managed resource sessions")
     try:
         with LlamaCppAdapter(
             runtime_path,
@@ -480,22 +482,27 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
                 executor = ActionExecutor(session)
 
                 def feedback(resource_snapshot):
+                    session.update_telemetry(resource_snapshot.available_ram_bytes.value)
                     event = controller.observe(resource_snapshot)
                     if event and event.action:
                         executor.execute(ActionRequest(action=event.action, reason=event.reason))
+
+                def monitor_failed(error: str) -> None:
+                    session.update_telemetry(None, healthy=False)
+                    print(
+                        f"adaptive: resource monitor failed; new work rejected: {error}",
+                        file=sys.stderr,
+                    )
 
                 monitor = ResourceMonitor(
                     interval_seconds=policy.sampling_interval_seconds,
                     history_size=policy.history_size,
                     runtime_pid=runtime.process.pid,
                     on_snapshot=feedback,
+                    on_error=monitor_failed,
                 )
                 monitor.start()
             if policy.enabled and session:
-                if args.stream:
-                    raise ValueError(
-                        "streaming is not yet supported with managed resource sessions"
-                    )
                 submitted = session.submit(
                     SessionRequest(
                         request_id="local-run",

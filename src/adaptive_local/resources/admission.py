@@ -47,12 +47,12 @@ class AdmissionController:
                 return self._decision(
                     AdmissionStatus.DEFER, "available memory is unknown", None, reserved
                 )
-            if active_requests >= self._policy.max_concurrency:
-                return self._decision(
-                    AdmissionStatus.DEFER, "concurrency limit reached", available_bytes, reserved
-                )
-            if pending_requests > self._policy.max_pending or (
-                self._policy.max_pending == 0 and pending_requests > 0
+            # This controller reserves memory for a bounded *serial* session.
+            # ``active_requests`` is still passed and recorded by its caller, but
+            # queue capacity is the effective limit while its one worker is busy.
+            # A future multi-worker backend must add a separate execution-slot gate.
+            if pending_requests >= self._policy.max_pending and (
+                pending_requests > 0 or active_requests > 0
             ):
                 return self._decision(
                     AdmissionStatus.REJECT,
@@ -92,6 +92,11 @@ class AdmissionController:
     def release(self, reservation_id: str) -> bool:
         with self._lock:
             return self._reservations.pop(reservation_id, None) is not None
+
+    def update_policy(self, policy: ResourcePolicy) -> None:
+        """Atomically replace the policy used for subsequent admission decisions."""
+        with self._lock:
+            self._policy = policy
 
     def _decision(
         self,
