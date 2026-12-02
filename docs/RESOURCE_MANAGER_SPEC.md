@@ -56,6 +56,30 @@ The one-worker runtime cannot provide meaningful concurrency above one, so such 
 rather than overstated. It performs no operating-system control. Accounting is not coordinated across
 separate Adaptive CLI processes.
 
+## Runtime lifecycle: idle unload and managed restart
+
+An owned managed session tracks the last completed activity and runtime residency. If explicitly
+configured with a positive idle timeout, it may unload only at a safe boundary: no active generation,
+no cancellation operation, and no eligible queued request. A pressure-triggered maintenance call may
+use the same safe boundary without waiting for the normal timeout. The session verifies unload through
+adapter metadata when that capability exists, clears its in-process resident-memory accounting, and
+applies a cooldown to avoid unload/reload oscillation. Eligible later work lazily reloads the preserved
+model identity and configuration; load or unload failures remain visible in bounded diagnostics.
+
+Configuration changes are adapter-classified as `live_supported`, `restart_required`, `unsupported`,
+or `unknown`. Unknown and unsupported changes are rejected. Model identity, context, and other
+quality-sensitive changes require explicit authorization and are never autonomous. A restart-required
+change validates the candidate, pauses new execution, waits for running/cancelling work, preserves
+queued request deadlines, replaces the owned runtime, verifies health and effective configuration, then
+resumes eligible work. The same session is the sole lifecycle owner and rebinds process monitoring only
+after replacement verification.
+
+One failed replacement produces diagnostic evidence and one rollback attempt to the last verified
+configuration. If rollback fails, the session enters an explicit failed state, rejects unsafe new work,
+and resolves queued requests with an explicit failure rather than replaying them. Manual controller
+disable invalidates pending autonomous lifecycle work but does not interrupt a live generation. These
+are deterministic software controls, not claims of measured memory savings or real-device performance.
+
 ## Ownership and controls
 
 Adaptive records PID, creation time, and process group only for a `Popen` child it started. Before

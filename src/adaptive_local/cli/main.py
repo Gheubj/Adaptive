@@ -504,6 +504,9 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
                     on_snapshot=feedback,
                     on_error=monitor_failed,
                 )
+                rebind_monitor = getattr(monitor, "rebind_runtime_pid", None)
+                if callable(rebind_monitor):
+                    session.set_runtime_rebind_callback(rebind_monitor)
                 monitor.start()
             if policy.enabled and session is None:
                 raise RuntimeError(

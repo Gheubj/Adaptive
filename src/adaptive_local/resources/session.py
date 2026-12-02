@@ -3,6 +3,7 @@ from __future__ import annotations
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -17,6 +18,8 @@ from adaptive_local.resources.schemas import (
     ResourcePolicy,
 )
 from adaptive_local.runtimes.base import GenerationRequest, GenerationResult, RuntimeAdapter
+from adaptive_local.runtimes.errors import UnsupportedOperationError
+from adaptive_local.runtimes.schemas import RuntimeConfig
 
 
 class RequestState(StrEnum):
@@ -30,6 +33,14 @@ class RequestState(StrEnum):
     CANCELLED = "cancelled"
     FAILED = "failed"
     TIMED_OUT = "timed_out"
+
+
+class RuntimeSessionState(StrEnum):
+    READY = "ready"
+    IDLE_UNLOADED = "idle_unloaded"
+    RESTARTING = "restarting"
+    FAILED = "failed"
+    SHUTDOWN = "shutdown"
 
 
 _TERMINAL = {
@@ -64,6 +75,9 @@ class ManagedRuntimeSession:
         policy: ResourcePolicy,
         *,
         available_bytes: int,
+        runtime_config: RuntimeConfig | None = None,
+        runtime_factory: Callable[[RuntimeConfig], RuntimeAdapter] | None = None,
+        on_runtime_rebound: Callable[[int | None], None] | None = None,
     ):
         self.runtime, self.model = runtime, model
         self._baseline_policy = policy
@@ -80,6 +94,19 @@ class ManagedRuntimeSession:
         self._shutdown = False
         self._shutdown_error: str | None = None
         self._runtime_unloaded = False
+        self._runtime_loaded = False
+        self._runtime_state = RuntimeSessionState.IDLE_UNLOADED
+        self._runtime_config = runtime_config
+        self._runtime_factory = runtime_factory
+        self._on_runtime_rebound = on_runtime_rebound
+        self._lifecycle_in_progress = False
+        self._lifecycle_disabled = False
+        self._lifecycle_epoch = 0
+        self._active_cancel_in_progress = False
+        self._last_activity_monotonic = time.monotonic()
+        self._last_unload_monotonic: float | None = None
+        self._runtime_resident_bytes = 0
+        self._lifecycle_diagnostics: deque[str] = deque(maxlen=64)
         self._paused = False
         self._reject_new = False
         self._background_deferred = False
@@ -91,7 +118,7 @@ class ManagedRuntimeSession:
                 return
             if self._shutdown:
                 raise RuntimeError("session has been shut down")
-            self.runtime.load(self.model)
+            self._load_runtime_locked()
             self._worker = threading.Thread(
                 target=self._run, name="adaptive-runtime-session", daemon=True
             )
@@ -112,6 +139,10 @@ class ManagedRuntimeSession:
             self._expire_queued_locked()
             if request.request_id in self._requests:
                 raise ValueError("duplicate request_id")
+            if self._runtime_state == RuntimeSessionState.FAILED:
+                request.state, request.error = RequestState.REJECTED, "runtime lifecycle is failed"
+                self._requests[request.request_id] = request
+                return request.state
             if self._shutdown or self._reject_new or not self._telemetry_healthy:
                 request.state, request.error = (
                     RequestState.REJECTED,
@@ -158,10 +189,12 @@ class ManagedRuntimeSession:
                 self._wake.notify_all()
                 return True
             request.cancellation_requested, request.state = True, RequestState.CANCELLING
+            self._active_cancel_in_progress = True
         try:
             accepted = self.runtime.cancel()
         except Exception as error:
             with self._wake:
+                self._active_cancel_in_progress = False
                 # Generation may have reached a terminal state while the runtime was
                 # processing the cancellation request.  Never resurrect it or let a
                 # late cancellation failure overwrite that terminal result.
@@ -171,6 +204,7 @@ class ManagedRuntimeSession:
             return False
         if not accepted:
             with self._wake:
+                self._active_cancel_in_progress = False
                 # See the exception path above: cancellation is concurrent with the
                 # worker, so only restore RUNNING while this is still the active,
                 # non-terminal request.
@@ -178,6 +212,9 @@ class ManagedRuntimeSession:
                     request.cancellation_requested, request.state = False, RequestState.RUNNING
                     request.error = "runtime declined cancellation"
             return False
+        with self._wake:
+            self._active_cancel_in_progress = False
+            self._wake.notify_all()
         return True
 
     def status(self, request_id: str) -> SessionRequest | None:
@@ -195,6 +232,12 @@ class ManagedRuntimeSession:
                 "reject_new": self._reject_new,
                 "telemetry_healthy": self._telemetry_healthy,
                 "shutdown_error": self._shutdown_error,
+                "runtime_state": self._runtime_state.value,
+                "runtime_loaded": self._runtime_loaded,
+                "runtime_resident_bytes": self._runtime_resident_bytes,
+                "last_activity_monotonic": self._last_activity_monotonic,
+                "lifecycle_disabled": self._lifecycle_disabled,
+                "lifecycle_diagnostics": tuple(self._lifecycle_diagnostics),
             }
 
     def apply_action(
@@ -262,11 +305,335 @@ class ManagedRuntimeSession:
         with self._lock:
             return self._background_deferred, self._paused, self._reject_new
 
+    def lifecycle_status(self) -> dict[str, object]:
+        """Expose bounded, process-owned lifecycle evidence for diagnostics and tests."""
+        with self._lock:
+            return {
+                "state": self._runtime_state.value,
+                "loaded": self._runtime_loaded,
+                "resident": self._runtime_loaded,
+                "config": self._runtime_config,
+                "effective_configuration": self._effective_configuration(),
+                "runtime_process_identity": self._runtime_identity(),
+                "accepting_requests": not self._shutdown
+                and not self._reject_new
+                and self._runtime_state != RuntimeSessionState.FAILED,
+                "last_restart_error": next(
+                    (
+                        item
+                        for item in reversed(self._lifecycle_diagnostics)
+                        if item.startswith("restart failed:")
+                    ),
+                    None,
+                ),
+                "diagnostics": tuple(self._lifecycle_diagnostics),
+                "epoch": self._lifecycle_epoch,
+            }
+
+    def disable_autonomous_lifecycle(self) -> None:
+        """Prevent later automatic unload/restart without interrupting active generation."""
+        with self._wake:
+            self._lifecycle_disabled = True
+            self._lifecycle_epoch += 1
+            self._lifecycle_diagnostics.append("autonomous lifecycle disabled")
+            self._wake.notify_all()
+
+    def set_autonomous_lifecycle_enabled(self, enabled: bool) -> None:
+        """Owner-facing lifecycle switch; enabling never replays deferred work itself."""
+        if not enabled:
+            self.disable_autonomous_lifecycle()
+            return
+        with self._wake:
+            self._lifecycle_disabled = False
+            self._lifecycle_epoch += 1
+            self._lifecycle_diagnostics.append("autonomous lifecycle enabled")
+            self._wake.notify_all()
+
+    def set_runtime_rebind_callback(self, callback: Callable[[int | None], None] | None) -> None:
+        """Attach the monitor callback owned by the CLI after its construction."""
+        with self._wake:
+            self._on_runtime_rebound = callback
+            self._notify_rebound_locked()
+
+    def maintain(self, *, now: float | None = None, pressure: bool = False) -> bool:
+        """Unload an idle owned runtime only at a safe request boundary.
+
+        `pressure=True` permits immediate unloading after the boundary; normal operation
+        requires the configured timeout.  Queued eligible work always wins over unloading.
+        """
+        clock = time.monotonic() if now is None else now
+        with self._wake:
+            if (
+                self._shutdown
+                or self._lifecycle_disabled
+                or self._lifecycle_in_progress
+                or not self._runtime_loaded
+                or self._active_id is not None
+                or self._active_cancel_in_progress
+                or self._has_eligible_pending_locked()
+            ):
+                return False
+            timeout = self.policy.idle_timeout_seconds
+            if not pressure and (timeout <= 0 or clock - self._last_activity_monotonic < timeout):
+                return False
+            if (
+                self._last_unload_monotonic is not None
+                and clock - self._last_unload_monotonic < self.policy.idle_unload_cooldown_seconds
+            ):
+                return False
+            epoch = self._lifecycle_epoch
+            self._lifecycle_in_progress = True
+        try:
+            self._unload_runtime(self.runtime)
+            if not self._verify_unloaded():
+                raise RuntimeError("runtime did not confirm unload")
+        except Exception as error:
+            with self._wake:
+                self._lifecycle_diagnostics.append(
+                    f"idle unload failed: {error.__class__.__name__}: {error}"
+                )
+                self._lifecycle_in_progress = False
+                self._wake.notify_all()
+            return False
+        with self._wake:
+            if self._lifecycle_disabled or epoch != self._lifecycle_epoch:
+                self._lifecycle_diagnostics.append("idle unload completed after disable")
+            self._runtime_loaded = False
+            self._runtime_state = RuntimeSessionState.IDLE_UNLOADED
+            self._runtime_resident_bytes = 0
+            self._last_unload_monotonic = clock
+            self._lifecycle_in_progress = False
+            self._lifecycle_diagnostics.append("idle runtime unloaded")
+            self._wake.notify_all()
+        return True
+
+    def request_restart(self, candidate: RuntimeConfig, *, autonomous: bool = False) -> bool:
+        """Replace the owned runtime only at a safe boundary, with one rollback attempt."""
+        with self._wake:
+            if (
+                self._shutdown
+                or (autonomous and self._lifecycle_disabled)
+                or self._lifecycle_in_progress
+                or self._runtime_factory is None
+                or self._runtime_config is None
+            ):
+                return False
+            if candidate.model_id != self.model.model_id or candidate.model_path != self.model.path:
+                self._lifecycle_diagnostics.append("restart rejected: model identity change")
+                return False
+            assessment = self.runtime.classify_configuration_change(self._runtime_config, candidate)
+            if assessment.change.value in {"unknown", "unsupported"}:
+                self._lifecycle_diagnostics.append(f"restart rejected: {assessment.reason}")
+                return False
+            if assessment.requires_explicit_authorization and autonomous:
+                self._lifecycle_diagnostics.append("restart rejected: owner authorization required")
+                return False
+            if candidate.context_size != self._runtime_config.context_size:
+                self._lifecycle_diagnostics.append(
+                    "restart rejected: context change requires owner"
+                )
+                return False
+            try:
+                validated = self.runtime.validate_configuration(candidate)
+            except (RuntimeError, ValueError, UnsupportedOperationError) as error:
+                self._lifecycle_diagnostics.append(f"restart validation failed: {error}")
+                return False
+            if not validated.valid or validated.unsupported_parameters:
+                self._lifecycle_diagnostics.append("restart rejected: unsupported configuration")
+                return False
+            epoch, previous_runtime, previous_config = (
+                self._lifecycle_epoch,
+                self.runtime,
+                self._runtime_config,
+            )
+            self._lifecycle_in_progress = True
+            self._runtime_state = RuntimeSessionState.RESTARTING
+            self._paused = self._reject_new = True
+            deadline = time.monotonic() + candidate.startup_timeout
+            while self._active_id is not None or self._active_cancel_in_progress:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self._lifecycle_in_progress = False
+                    self._runtime_state = RuntimeSessionState.READY
+                    self._paused = self._reject_new = False
+                    self._lifecycle_diagnostics.append(
+                        "restart timed out waiting for request boundary"
+                    )
+                    self._wake.notify_all()
+                    return False
+                self._wake.wait(min(0.05, remaining))
+            if (autonomous and self._lifecycle_disabled) or epoch != self._lifecycle_epoch:
+                self._lifecycle_in_progress = False
+                self._runtime_state = RuntimeSessionState.READY
+                self._paused = self._reject_new = False
+                return False
+        replacement: RuntimeAdapter | None = None
+        try:
+            self._unload_runtime(previous_runtime)
+            replacement = self._runtime_factory(candidate)
+            self._load_runtime(replacement)
+            self._verify_healthy(replacement)
+        except Exception as error:
+            return self._rollback_restart(previous_runtime, previous_config, replacement, error)
+        with self._wake:
+            self.runtime, self._runtime_config = replacement, candidate
+            self._runtime_loaded = True
+            self._runtime_state = RuntimeSessionState.READY
+            self._runtime_resident_bytes = self._model_resident_bytes()
+            self._last_activity_monotonic = time.monotonic()
+            self._lifecycle_in_progress = False
+            self._paused = self._reject_new = False
+            self._lifecycle_diagnostics.append("runtime restart completed")
+            self._notify_rebound_locked()
+            self._wake.notify_all()
+        return True
+
+    def _load_runtime_locked(self) -> None:
+        """Load the stored model through the sole session lifecycle owner."""
+        # A runtime that was deliberately unloaded may have terminated its owned
+        # process.  Ask the configured factory for a fresh adapter when available;
+        # initial startup continues to use the adapter supplied by the caller.
+        if (
+            self._last_unload_monotonic is not None
+            and self._runtime_factory
+            and self._runtime_config
+        ):
+            self.runtime = self._runtime_factory(self._runtime_config)
+        self._load_runtime(self.runtime)
+        self._verify_healthy(self.runtime)
+        self._runtime_loaded = True
+        self._runtime_state = RuntimeSessionState.READY
+        self._runtime_resident_bytes = self._model_resident_bytes()
+        self._last_activity_monotonic = time.monotonic()
+        self._notify_rebound_locked()
+
+    def _verify_healthy(self, runtime: RuntimeAdapter) -> None:
+        try:
+            healthy = runtime.health_check()
+        except (AttributeError, UnsupportedOperationError):
+            # Older adapters do not expose a health endpoint.  Their successful
+            # owned-process load is the only available evidence; instrumented and
+            # llama.cpp adapters still provide an explicit health check.
+            return
+        if not healthy:
+            raise RuntimeError("runtime health check failed")
+
+    def _verify_unloaded(self) -> bool:
+        try:
+            return self.runtime.metadata().loaded_model is None
+        except AttributeError:
+            # RuntimeAdapter implementations expose metadata.  This compatibility
+            # path preserves older in-process adapters which expose only unload().
+            return True
+
+    def _load_runtime(self, runtime: RuntimeAdapter) -> None:
+        loader = getattr(runtime, "load_model", runtime.load)
+        loader(self.model)
+
+    @staticmethod
+    def _unload_runtime(runtime: RuntimeAdapter) -> None:
+        unloader = getattr(runtime, "unload_model", None)
+        if unloader is None:
+            unloader = runtime.unload
+        unloader()
+
+    def _model_resident_bytes(self) -> int:
+        try:
+            return self.model.path.stat().st_size
+        except OSError:
+            return 0
+
+    def _runtime_identity(self) -> str | int | None:
+        metadata = self.runtime.metadata()
+        if metadata.effective_configuration:
+            identity = metadata.effective_configuration.get("process_identity")
+            if isinstance(identity, (str, int)):
+                return identity
+        process = getattr(self.runtime, "process", None)
+        pid = getattr(process, "pid", None)
+        return pid if isinstance(pid, int) else None
+
+    def _effective_configuration(self) -> dict[str, object] | None:
+        return self.runtime.metadata().effective_configuration
+
+    def _notify_rebound_locked(self) -> None:
+        if self._on_runtime_rebound is None:
+            return
+        process = getattr(self.runtime, "process", None)
+        pid = getattr(process, "pid", None)
+        self._on_runtime_rebound(pid if isinstance(pid, int) else None)
+
+    def _has_eligible_pending_locked(self) -> bool:
+        if self._paused or not self._telemetry_healthy:
+            return False
+        return any(
+            not self._requests[request_id].background or not self._background_deferred
+            for request_id in self._queue
+        )
+
+    def _rollback_restart(
+        self,
+        previous_runtime: RuntimeAdapter,
+        previous_config: RuntimeConfig,
+        replacement: RuntimeAdapter | None,
+        error: Exception,
+    ) -> bool:
+        if replacement is not None:
+            try:
+                self._unload_runtime(replacement)
+            except Exception:
+                pass
+        try:
+            rollback = (
+                self._runtime_factory(previous_config)
+                if self._runtime_factory
+                else previous_runtime
+            )
+            self._load_runtime(rollback)
+            self._verify_healthy(rollback)
+        except Exception as rollback_error:
+            with self._wake:
+                self._runtime_state = RuntimeSessionState.FAILED
+                self._runtime_loaded = False
+                self._runtime_resident_bytes = 0
+                self._lifecycle_in_progress = False
+                self._paused = self._reject_new = True
+                self._lifecycle_diagnostics.append(
+                    f"restart failed: {error.__class__.__name__}: {error}; rollback failed: "
+                    f"{rollback_error.__class__.__name__}: {rollback_error}"
+                )
+                self._fail_queued_locked("runtime restart and rollback failed")
+                self._wake.notify_all()
+            return False
+        with self._wake:
+            self.runtime, self._runtime_config = rollback, previous_config
+            self._runtime_loaded = True
+            self._runtime_state = RuntimeSessionState.READY
+            self._runtime_resident_bytes = self._model_resident_bytes()
+            self._last_activity_monotonic = time.monotonic()
+            self._lifecycle_in_progress = False
+            self._paused = self._reject_new = False
+            self._lifecycle_diagnostics.append(
+                f"restart failed: {error.__class__.__name__}: {error}"
+            )
+            self._notify_rebound_locked()
+            self._wake.notify_all()
+        return False
+
+    def _fail_queued_locked(self, reason: str) -> None:
+        for request_id in tuple(self._queue):
+            request = self._requests[request_id]
+            self._queue.remove(request_id)
+            request.state, request.error = RequestState.FAILED, reason
+            self._admission.release(request_id)
+
     def shutdown(self, timeout: float = 5.0) -> None:
         with self._wake:
             if self._runtime_unloaded:
                 return
             self._shutdown = True
+            self._lifecycle_disabled = True
+            self._lifecycle_epoch += 1
             for request_id in tuple(self._queue):
                 self._cancel_pending_locked(request_id, "cancelled during shutdown")
             active = self._active_id
@@ -280,7 +647,13 @@ class ManagedRuntimeSession:
                 self._shutdown_error = f"worker did not stop within {timeout:g} seconds"
                 raise RuntimeError(self._shutdown_error)
         try:
-            self.runtime.unload()
+            if self._runtime_loaded:
+                self._unload_runtime(self.runtime)
+                if not self._verify_unloaded():
+                    raise RuntimeError("runtime did not confirm unload")
+            self._runtime_loaded = False
+            self._runtime_resident_bytes = 0
+            self._runtime_state = RuntimeSessionState.SHUTDOWN
             self._runtime_unloaded = True
         except Exception as error:
             self._shutdown_error = f"runtime unload failed: {error.__class__.__name__}: {error}"
@@ -296,6 +669,20 @@ class ManagedRuntimeSession:
                         return
                     self._wake.wait(0.05)
                     continue
+                if not self._runtime_loaded:
+                    try:
+                        self._load_runtime_locked()
+                    except Exception as error:
+                        request.state = RequestState.FAILED
+                        request.error = (
+                            f"runtime reload failed: {error.__class__.__name__}: {error}"
+                        )
+                        self._admission.release(request.request_id)
+                        self._runtime_state = RuntimeSessionState.FAILED
+                        self._reject_new = True
+                        self._lifecycle_diagnostics.append(request.error)
+                        self._wake.notify_all()
+                        continue
                 self._active_id, request.state = request.request_id, RequestState.RUNNING
             result: GenerationResult | None = None
             failure: Exception | None = None
@@ -319,6 +706,7 @@ class ManagedRuntimeSession:
                         request.result, request.state = result, RequestState.COMPLETED
                     self._active_id = None
                     self._admission.release(request.request_id)
+                    self._last_activity_monotonic = time.monotonic()
                     self._wake.notify_all()
 
     def _next_request_locked(self) -> SessionRequest | None:

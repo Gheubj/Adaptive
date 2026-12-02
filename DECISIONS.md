@@ -106,3 +106,12 @@ explicit `--resource-management` opt-in. OS-level actions require a verified Ada
 permission, a reversible bounded scope, and effective-state verification. In the current host,
 cgroup v2 is detected but no writable delegated scope exists; hardware cgroup validation remains
 blocked and Phase 5 is not complete.
+
+## ADR-0018: session-owned lifecycle with one bounded rollback
+
+Decision: `ManagedRuntimeSession` is the authoritative owner for idle unload, reload and restart of the
+runtime it owns. Adapter evidence classifies configuration changes conservatively; unknown or unsupported
+changes do not proceed, and model/context/quality-sensitive changes cannot be autonomous. A restart waits
+for a request boundary, makes one rollback attempt on failure, and enters an explicit failed state if both
+replacement and rollback fail. This avoids silent request replay, stale monitor PIDs, and unlimited restart
+loops while keeping Phase 5 scoped to in-process owned-runtime controls.

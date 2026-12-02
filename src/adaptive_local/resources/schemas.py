@@ -104,6 +104,8 @@ class ResourcePolicy(StrictModel):
     max_transitions_per_window: int = Field(default=6, ge=1)
     transition_window_seconds: float = Field(default=60.0, gt=0)
     max_telemetry_age_seconds: float = Field(default=5.0, gt=0, le=3600)
+    idle_timeout_seconds: float = Field(default=0.0, ge=0, le=86400)
+    idle_unload_cooldown_seconds: float = Field(default=30.0, ge=0, le=86400)
 
     @model_validator(mode="after")
     def _validate_thresholds(self) -> ResourcePolicy:

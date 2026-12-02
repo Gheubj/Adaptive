@@ -42,4 +42,9 @@ failed independent validation (0.990x, 95% CI 0.975–1.058), so the default was
 A pre-registered final validation of two long workloads on Qwen and SmolLM2 accepted 0/4
 hypotheses. The owner accepted the technically complete and safety-preserving infrastructure while
 closing the acceleration hypothesis as unconfirmed. AutoTune is research-only, never activates in
-ordinary `adaptive run`, and requires explicit profile opt-in. Phase 5 has not started.
+ordinary `adaptive run`, and requires explicit profile opt-in. Phase 5 is in progress. Phase 5A/5B
+behavioral gates and Phase 5C deterministic lifecycle acceptance are complete; later Phase 5 scope
+remains pending. Phase 5C adds safe idle unloading, adapter-evidenced configuration classification,
+restart/rollback orchestration, and monitor rebinding. Its real-runtime load → generate → unload →
+reload smoke test remains blocked because this repository has neither a configured local GGUF nor the
+configured llama.cpp executable; no weights were downloaded.

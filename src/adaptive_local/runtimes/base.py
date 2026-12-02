@@ -11,6 +11,8 @@ from adaptive_local.runtimes.schemas import (
     MemoryEstimate,
     RuntimeCapability,
     RuntimeConfig,
+    RuntimeConfigurationChange,
+    RuntimeConfigurationChangeAssessment,
     ValidatedRuntimeConfig,
 )
 
@@ -85,6 +87,26 @@ class RuntimeAdapter(ABC):
 
     def estimate_memory(self, config: RuntimeConfig) -> MemoryEstimate:
         raise UnsupportedOperationError("runtime memory estimation is unsupported")
+
+    def classify_configuration_change(
+        self, current: RuntimeConfig, candidate: RuntimeConfig
+    ) -> RuntimeConfigurationChangeAssessment:
+        """Classify a change using adapter evidence rather than assumptions."""
+        changed = tuple(
+            name
+            for name in RuntimeConfig.model_fields
+            if getattr(current, name) != getattr(candidate, name)
+        )
+        if not changed:
+            return RuntimeConfigurationChangeAssessment(
+                change=RuntimeConfigurationChange.LIVE_SUPPORTED,
+                reason="candidate matches the current effective configuration",
+            )
+        return RuntimeConfigurationChangeAssessment(
+            change=RuntimeConfigurationChange.UNKNOWN,
+            changed_fields=changed,
+            reason="adapter does not declare configuration change capabilities",
+        )
 
     @abstractmethod
     def available(self) -> bool: ...

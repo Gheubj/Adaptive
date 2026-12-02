@@ -101,7 +101,12 @@ class ResourceMonitor:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._error: str | None = None
-        self._observed_process = psutil.Process(runtime_pid) if runtime_pid is not None else None
+        try:
+            self._observed_process = (
+                psutil.Process(runtime_pid) if runtime_pid is not None else None
+            )
+        except psutil.Error:
+            self._observed_process = None
 
     def sample_once(self) -> ResourceSnapshot:
         snapshot = self._collector(self.runtime_pid, observed_process=self._observed_process)
@@ -114,6 +119,23 @@ class ResourceMonitor:
     def snapshots(self) -> tuple[ResourceSnapshot, ...]:
         with self._lock:
             return tuple(self._history)
+
+    def rebind_runtime_pid(self, runtime_pid: int | None) -> None:
+        """Move process-specific sampling to a replacement owned runtime.
+
+        The session is the lifecycle owner and invokes this only after it has
+        verified the replacement runtime.  A missing or already-exited PID is
+        represented as unavailable process telemetry instead of retaining a stale
+        process handle.
+        """
+        with self._lock:
+            self.runtime_pid = runtime_pid
+            try:
+                self._observed_process = (
+                    psutil.Process(runtime_pid) if runtime_pid is not None else None
+                )
+            except psutil.Error:
+                self._observed_process = None
 
     @property
     def error(self) -> str | None:

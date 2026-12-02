@@ -22,6 +22,15 @@ class SupportStatus(StrEnum):
     UNKNOWN = "unknown"
 
 
+class RuntimeConfigurationChange(StrEnum):
+    """Whether an adapter can safely apply a requested configuration change."""
+
+    LIVE_SUPPORTED = "live_supported"
+    RESTART_REQUIRED = "restart_required"
+    UNSUPPORTED = "unsupported"
+    UNKNOWN = "unknown"
+
+
 class LifecycleState(StrEnum):
     UNAVAILABLE = "unavailable"
     STOPPED = "stopped"
@@ -60,6 +69,21 @@ class RuntimeConfig(StrictModel):
     seed: int = 3407
     startup_timeout: float = Field(60, gt=0, le=600)
     request_timeout: float = Field(120, gt=0, le=3600)
+
+
+class RuntimeConfigurationChangeAssessment(StrictModel):
+    """Adapter evidence used by the managed restart lifecycle.
+
+    ``requires_explicit_authorization`` is deliberately separate from the
+    mechanical restart decision: a backend may be able to restart with a
+    different model or context, but Adaptive must not make that quality or
+    identity change autonomously.
+    """
+
+    change: RuntimeConfigurationChange
+    changed_fields: tuple[str, ...] = ()
+    requires_explicit_authorization: bool = False
+    reason: str
 
 
 class ValidatedRuntimeConfig(StrictModel):

@@ -78,6 +78,7 @@ def test_coordinator_disable_is_sticky_and_tick_fails_closed():
     assert session.snapshot()["reject_new"] is True
     coordinator.disable()
     assert session.snapshot()["reject_new"] is False
+    assert session.snapshot()["lifecycle_disabled"] is True
     clock[0] = 20
     coordinator.tick()
     assert session.snapshot()["telemetry_healthy"] is False

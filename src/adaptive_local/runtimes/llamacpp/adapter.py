@@ -43,6 +43,8 @@ from adaptive_local.runtimes.schemas import (
     MemoryEstimate,
     RuntimeCapability,
     RuntimeConfig,
+    RuntimeConfigurationChange,
+    RuntimeConfigurationChangeAssessment,
     SupportStatus,
     ValidatedRuntimeConfig,
 )
@@ -145,6 +147,58 @@ class LlamaCppAdapter(RuntimeAdapter):
             if unsupported
             else (),
             valid=not unsupported,
+        )
+
+    def classify_configuration_change(
+        self, current: RuntimeConfig, candidate: RuntimeConfig
+    ) -> RuntimeConfigurationChangeAssessment:
+        """Describe llama-server's verified, process-scoped configuration limits."""
+        changed = tuple(
+            name
+            for name in RuntimeConfig.model_fields
+            if getattr(current, name) != getattr(candidate, name)
+        )
+        if not changed:
+            return RuntimeConfigurationChangeAssessment(
+                change=RuntimeConfigurationChange.LIVE_SUPPORTED,
+                reason="candidate matches the current effective configuration",
+            )
+
+        try:
+            validated = self.validate_configuration(candidate)
+        except InvalidRuntimeConfigurationError as error:
+            return RuntimeConfigurationChangeAssessment(
+                change=RuntimeConfigurationChange.UNSUPPORTED,
+                changed_fields=changed,
+                reason=str(error),
+            )
+        if not validated.valid:
+            return RuntimeConfigurationChangeAssessment(
+                change=RuntimeConfigurationChange.UNSUPPORTED,
+                changed_fields=changed,
+                reason="candidate contains unsupported llama.cpp parameters: "
+                + ", ".join(validated.unsupported_parameters),
+            )
+
+        live_fields = {"startup_timeout", "request_timeout"}
+        quality_or_identity_fields = {
+            "model_id",
+            "model_path",
+            "artifact_id",
+            "context_size",
+            "seed",
+        }
+        if set(changed).issubset(live_fields):
+            return RuntimeConfigurationChangeAssessment(
+                change=RuntimeConfigurationChange.LIVE_SUPPORTED,
+                changed_fields=changed,
+                reason="client-side timeout controls do not change the running llama-server",
+            )
+        return RuntimeConfigurationChangeAssessment(
+            change=RuntimeConfigurationChange.RESTART_REQUIRED,
+            changed_fields=changed,
+            requires_explicit_authorization=bool(set(changed) & quality_or_identity_fields),
+            reason="llama-server applies runtime resource and model settings at process startup",
         )
 
     def estimate_memory(self, config: RuntimeConfig) -> MemoryEstimate:

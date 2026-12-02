@@ -54,6 +54,10 @@ class FeedbackCoordinator:
             event = self.controller.observe(snapshot, now=now) if healthy else None
             self._desired = self.controller.state if healthy else ControllerState.CRITICAL
             self._reconcile(now, event, bypass=self._desired == ControllerState.CRITICAL)
+            if self._desired in {ControllerState.HIGH, ControllerState.CRITICAL}:
+                # Pressure may request an immediate *safe-boundary* idle unload;
+                # the session still refuses while work or cancellation is active.
+                self.session.maintain(pressure=True)
             return event
 
     def tick(self) -> None:
@@ -79,6 +83,9 @@ class FeedbackCoordinator:
     def disable(self) -> ActionResult | None:
         with self._lock:
             self._disabled = True
+            # Owner disable also invalidates queued autonomous lifecycle work. It
+            # deliberately never interrupts an active generation.
+            self.session.disable_autonomous_lifecycle()
             event = self.controller.disable(self._clock())
             self._desired = ControllerState.DISABLED
             # A second explicit disable is an owner-directed restoration retry, not
