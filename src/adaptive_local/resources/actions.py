@@ -55,6 +55,8 @@ class ActionResult(StrictModel):
     effective_value: int | bool | None = None
     reason: str
     failure: str | None = None
+    previous_restrictions: tuple[bool, bool, bool] | None = None
+    effective_restrictions: tuple[bool, bool, bool] | None = None
 
 
 class ActionExecutor:
@@ -92,10 +94,17 @@ class ActionExecutor:
                 reason=reason,
                 failure=f"{error.__class__.__name__}: {error}",
             )
+        effective = self._session.controller_restrictions()
+        changed = previous != effective
+        restoration = state in {ControllerState.NORMAL, ControllerState.DISABLED} and any(previous)
         return ActionResult(
             action=action_for_controller_state(state),
-            status=ActionStatus.APPLIED,
+            status=(ActionStatus.REVERTED if restoration else ActionStatus.APPLIED)
+            if changed
+            else ActionStatus.SKIPPED,
             previous_value=any(previous),
-            effective_value=state not in {ControllerState.NORMAL, ControllerState.DISABLED},
+            effective_value=any(effective),
+            previous_restrictions=previous,
+            effective_restrictions=effective,
             reason=reason,
         )

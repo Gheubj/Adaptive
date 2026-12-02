@@ -70,6 +70,7 @@ class ManagedRuntimeSession:
         self.policy = policy
         self._available_bytes: int | None = available_bytes
         self._telemetry_healthy = True
+        self._last_telemetry_monotonic = time.monotonic()
         self._admission = AdmissionController(policy)
         self._requests: dict[str, SessionRequest] = {}
         self._queue: deque[str] = deque()
@@ -101,6 +102,7 @@ class ManagedRuntimeSession:
         with self._wake:
             self._available_bytes = available_bytes
             self._telemetry_healthy = healthy
+            self._last_telemetry_monotonic = time.monotonic()
             if not healthy:
                 self._reject_new = True
             self._wake.notify_all()
@@ -248,6 +250,10 @@ class ManagedRuntimeSession:
             self._wake.notify_all()
             return previous
 
+    def controller_restrictions(self) -> tuple[bool, bool, bool]:
+        with self._lock:
+            return self._background_deferred, self._paused, self._reject_new
+
     def shutdown(self, timeout: float = 5.0) -> None:
         with self._wake:
             if self._runtime_unloaded:
@@ -308,6 +314,11 @@ class ManagedRuntimeSession:
                     self._wake.notify_all()
 
     def _next_request_locked(self) -> SessionRequest | None:
+        if (
+            time.monotonic() - self._last_telemetry_monotonic
+            > self.policy.max_telemetry_age_seconds
+        ):
+            self._telemetry_healthy = False
         if self._paused or not self._telemetry_healthy:
             return None
         for background in (False, True):  # foreground first; FIFO inside each class
