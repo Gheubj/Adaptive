@@ -20,6 +20,10 @@
   state.
 - Managed sessions reject untracked admission deferrals, suspend queued scheduling during unavailable
   telemetry, and preserve active work.
+- `resources/feedback.py` provides the single in-process coordination boundary used by the managed
+  CLI path. It serializes observations, cooldown-aware reconciliation, telemetry-silence ticks and
+  manual disable. Disable restores only controller-owned restrictions; telemetry fail-closed state
+  remains active until valid telemetry is observed.
 
 ## Deterministic evidence
 
@@ -29,6 +33,8 @@
   immediate critical escalation and stale telemetry.
 - `tests/test_resource_session.py::test_reconciliation_removes_critical_restrictions_on_elevated`
   verifies path-independent effective session policy.
+- `tests/test_feedback.py` uses the production coordinator with a deterministic clock to verify
+  critical cooldown bypass, sticky disable and telemetry silence behavior.
 
 ## Remaining Phase 5B work before completion
 

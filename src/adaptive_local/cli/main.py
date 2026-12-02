@@ -34,6 +34,7 @@ from adaptive_local.resources.actions import ActionExecutor
 from adaptive_local.resources.admission import AdmissionController
 from adaptive_local.resources.capabilities import detect_control_capabilities
 from adaptive_local.resources.controller import ResourceController
+from adaptive_local.resources.feedback import FeedbackCoordinator
 from adaptive_local.resources.monitor import ResourceMonitor, collect_snapshot
 from adaptive_local.resources.schemas import AdmissionRequest
 from adaptive_local.resources.session import ManagedRuntimeSession, RequestState, SessionRequest
@@ -471,6 +472,7 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
             runtime.load(model)
             session: ManagedRuntimeSession | None = None
             executor: ActionExecutor | None = None
+            coordinator: FeedbackCoordinator | None = None
             if policy.enabled and runtime.process and isinstance(runtime.process.pid, int):
                 session = ManagedRuntimeSession(
                     runtime,
@@ -480,14 +482,12 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
                 )
                 session.start()
                 executor = ActionExecutor(session)
+                coordinator = FeedbackCoordinator(controller, executor, session)
                 # Initial preflight may already have placed the controller in a restrictive state.
-                executor.reconcile_controller_state(controller.state, "initial controller policy")
+                coordinator.observe(snapshot)
 
                 def feedback(resource_snapshot):
-                    session.update_telemetry(resource_snapshot.available_ram_bytes.value)
-                    event = controller.observe(resource_snapshot)
-                    if event:
-                        executor.reconcile_controller_state(event.current_state, event.reason)
+                    coordinator.observe(resource_snapshot)
 
                 def monitor_failed(error: str) -> None:
                     session.update_telemetry(None, healthy=False)
@@ -551,6 +551,8 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
     finally:
         if monitor:
             monitor.stop()
+        if "coordinator" in locals() and coordinator:
+            coordinator.shutdown()
         if "session" in locals() and session:
             session.shutdown()
         admission.release("local-run")
