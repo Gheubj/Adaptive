@@ -2,7 +2,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from adaptive_local.errors import InferenceTimeoutError, RuntimeCrashedError
+from adaptive_local.errors import (
+    InferenceTimeoutError,
+    RuntimeCrashedError,
+    RuntimeUnavailableError,
+)
 from adaptive_local.models import LocalModel
 from adaptive_local.resources.ownership import OwnedProcess
 from adaptive_local.runtimes.base import GenerationRequest
@@ -112,6 +116,21 @@ def test_runtime_load_timeout_cleans_up(tmp_path, monkeypatch):
     with pytest.raises(InferenceTimeoutError):
         runtime.load(model)
     process.terminate.assert_called_once()
+
+
+def test_registration_failure_cleans_direct_child_handle(tmp_path, monkeypatch):
+    runtime, model = setup_runtime(tmp_path)
+    process = Mock()
+    process.poll.return_value = None
+    monkeypatch.setattr("subprocess.Popen", lambda *args, **kwargs: process)
+    monkeypatch.setattr(
+        "adaptive_local.resources.ownership.OwnedProcessRegistry.register",
+        lambda _self, _process: (_ for _ in ()).throw(ValueError("identity unavailable")),
+    )
+    with pytest.raises(RuntimeUnavailableError, match="could not establish"):
+        runtime.load(model)
+    process.terminate.assert_called_once()
+    process.wait.assert_called_once_with(timeout=5)
 
 
 def test_runtime_unload_recovers_after_unexpected_process_exit(tmp_path):

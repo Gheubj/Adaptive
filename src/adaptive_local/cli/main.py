@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import sys
+import time
 from importlib.resources import files
 from pathlib import Path
 
@@ -32,7 +33,7 @@ from adaptive_local.optimization.autotune.explanation import explain_profile
 from adaptive_local.resources.admission import AdmissionController
 from adaptive_local.resources.capabilities import detect_control_capabilities
 from adaptive_local.resources.controller import ResourceController
-from adaptive_local.resources.monitor import collect_snapshot
+from adaptive_local.resources.monitor import ResourceMonitor, collect_snapshot
 from adaptive_local.resources.schemas import AdmissionRequest
 from adaptive_local.runtimes.artifacts import load_catalog
 from adaptive_local.runtimes.base import GenerationRequest
@@ -317,24 +318,33 @@ def _loaded(args: argparse.Namespace):
 def _monitor(args: argparse.Namespace) -> int:
     if args.interval <= 0:
         raise ValueError("--interval must be positive")
-    snapshot = collect_snapshot()
-    payload = snapshot.model_dump(mode="json")
-    payload["resource_management"] = {
-        "status": "monitoring_only",
-        "detail": "Phase 5 controls are not enabled by this command.",
-        "capabilities": [
-            capability.model_dump(mode="json") for capability in detect_control_capabilities()
-        ],
-    }
-    if args.as_json:
-        print(json.dumps(payload, indent=2))
-    else:
-        available = snapshot.available_ram_bytes.value
-        print("ADAPTIVE RESOURCE MONITOR")
-        print(f"Available RAM: {available if available is not None else 'unknown'} bytes")
-        print(f"CPU PSI some/avg10: {snapshot.cpu_psi.some_avg10}")
-        print(f"Memory PSI some/avg10: {snapshot.memory_psi.some_avg10}")
-        print("Control: monitoring only (no system settings were changed)")
+    monitor = ResourceMonitor(interval_seconds=args.interval)
+
+    def emit(snapshot):
+        payload = snapshot.model_dump(mode="json")
+        payload["resource_management"] = {
+            "status": "monitoring_only",
+            "detail": "This standalone monitor cannot observe another Adaptive run.",
+            "capabilities": [
+                item.model_dump(mode="json") for item in detect_control_capabilities()
+            ],
+        }
+        if args.as_json:
+            print(json.dumps(payload))
+        else:
+            print(
+                f"available_ram_bytes={snapshot.available_ram_bytes.value} control=monitoring_only"
+            )
+
+    try:
+        if args.once:
+            emit(monitor.sample_once())
+        else:
+            while True:
+                emit(monitor.sample_once())
+                time.sleep(args.interval)
+    except KeyboardInterrupt:
+        return 130
     return 0
 
 
@@ -356,6 +366,7 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
     if not model.path.is_file():
         raise FileNotFoundError(f"model file not found: {model.path}")
     requested_runtime = args.runtime or config.runtime_path
+    monitor: ResourceMonitor | None = None
     try:
         runtime_path = RuntimeManager(args.runtime_cache).resolve(requested_runtime)
     except Exception as error:
@@ -435,6 +446,14 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
             load_timeout_seconds=config.load_timeout_seconds,
         ) as runtime:
             runtime.load(model)
+            if policy.enabled and runtime.process and isinstance(runtime.process.pid, int):
+                monitor = ResourceMonitor(
+                    interval_seconds=policy.sampling_interval_seconds,
+                    history_size=policy.history_size,
+                    runtime_pid=runtime.process.pid,
+                    on_snapshot=controller.observe,
+                )
+                monitor.start()
             if args.stream:
                 for piece in runtime.stream(request):
                     print(piece, end="", flush=True)
@@ -456,6 +475,8 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
                     file=sys.stderr,
                 )
     finally:
+        if monitor:
+            monitor.stop()
         admission.release("local-run")
     return 0
 

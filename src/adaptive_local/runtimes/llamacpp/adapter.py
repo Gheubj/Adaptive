@@ -232,7 +232,20 @@ class LlamaCppAdapter(RuntimeAdapter):
             text=True,
             start_new_session=True,
         )
-        self._owned_process = self._owned_registry.register(self.process)
+        try:
+            self._owned_process = self._owned_registry.register(self.process)
+        except Exception as error:
+            # This is still the exact Popen handle created above. Do not route cleanup through
+            # ownership checks that cannot succeed; terminate only this direct child handle.
+            try:
+                self.process.terminate()
+                self.process.wait(timeout=5)
+            except (OSError, subprocess.SubprocessError):
+                pass
+            self.process = None
+            self.lifecycle.transition(LifecycleState.FAILED)
+            self.unload()
+            raise RuntimeUnavailableError("could not establish owned runtime identity") from error
         self.model = model
         deadline = time.monotonic() + self.load_timeout_seconds
         while time.monotonic() < deadline:

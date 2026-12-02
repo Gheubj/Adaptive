@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from collections import deque
 
 from adaptive_local.resources.schemas import (
@@ -20,8 +21,30 @@ class ResourceController:
         self._last_transition: float | None = None
         self._transition_times: deque[float] = deque()
         self.events: deque[ControllerEvent] = deque(maxlen=256)
+        self._lock = threading.Lock()
+
+    def disable(self, now: float) -> ControllerEvent | None:
+        """Immediately disable decisions; manual disable bypasses dwell/rate limits."""
+        with self._lock:
+            if self.state == ControllerState.DISABLED:
+                return None
+            previous = self.state
+            self.state = ControllerState.DISABLED
+            event = ControllerEvent(
+                monotonic_seconds=now,
+                previous_state=previous,
+                current_state=ControllerState.DISABLED,
+                reason="manual disable",
+                action="monitoring_only",
+            )
+            self.events.append(event)
+            return event
 
     def observe(self, snapshot: ResourceSnapshot) -> ControllerEvent | None:
+        with self._lock:
+            return self._observe_locked(snapshot)
+
+    def _observe_locked(self, snapshot: ResourceSnapshot) -> ControllerEvent | None:
         if not self.policy.enabled:
             return self._transition(
                 snapshot.monotonic_seconds, ControllerState.DISABLED, "policy disabled"

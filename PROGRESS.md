@@ -10,7 +10,7 @@ Status: **GO / RESEARCH NO-GO — infrastructure accepted; acceleration hypothes
 | 2 | Benchmark Engine | GO |
 | 3 | Runtime Management | GO |
 | 4 | Automatic Inference Tuning | GO / RESEARCH NO-GO |
-| 5 | Adaptive Resource Management | NOT STARTED |
+| 5 | Adaptive Resource Management | IN PROGRESS — mandatory gate pending |
 | 6 | Model Hub & Hugging Face | NOT STARTED |
 | 7 | Multi-Runtime Intelligence | NOT STARTED |
 | 8 | Heterogeneous Computing | NOT STARTED |

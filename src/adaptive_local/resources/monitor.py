@@ -4,6 +4,7 @@ import os
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
 
 import psutil
@@ -44,14 +45,15 @@ def _psi(path: Path) -> PsiSample:
         return PsiSample(status=MetricStatus.UNAVAILABLE, source=str(path))
 
 
-def collect_snapshot() -> ResourceSnapshot:
+def collect_snapshot(runtime_pid: int | None = None) -> ResourceSnapshot:
     process, memory, swap = psutil.Process(), psutil.virtual_memory(), psutil.swap_memory()
     try:
         load = os.getloadavg()[0]
     except OSError:
         load = None
+    observed = psutil.Process(runtime_pid) if runtime_pid is not None else process
     try:
-        rss, process_cpu = process.memory_info().rss, process.cpu_percent(interval=None)
+        rss, process_cpu = observed.memory_info().rss, observed.cpu_percent(interval=None)
     except psutil.Error:
         rss, process_cpu = None, None
     return ResourceSnapshot(
@@ -71,17 +73,32 @@ def collect_snapshot() -> ResourceSnapshot:
 class ResourceMonitor:
     """Bounded in-process sampler; it never becomes a global daemon."""
 
-    def __init__(self, interval_seconds: float = 1.0, history_size: int = 120):
+    def __init__(
+        self,
+        interval_seconds: float = 1.0,
+        history_size: int = 120,
+        *,
+        runtime_pid: int | None = None,
+        on_snapshot: Callable[[ResourceSnapshot], None] | None = None,
+    ):
+        if interval_seconds <= 0:
+            raise ValueError("interval_seconds must be positive")
+        if history_size <= 0:
+            raise ValueError("history_size must be positive")
         self.interval_seconds = interval_seconds
+        self.runtime_pid = runtime_pid
+        self._on_snapshot = on_snapshot
         self._history: deque[ResourceSnapshot] = deque(maxlen=history_size)
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
     def sample_once(self) -> ResourceSnapshot:
-        snapshot = collect_snapshot()
+        snapshot = collect_snapshot(self.runtime_pid)
         with self._lock:
             self._history.append(snapshot)
+        if self._on_snapshot:
+            self._on_snapshot(snapshot)
         return snapshot
 
     def snapshots(self) -> tuple[ResourceSnapshot, ...]:
@@ -101,7 +118,12 @@ class ResourceMonitor:
 
     def _run(self) -> None:
         while not self._stop.is_set():
-            self.sample_once()
+            try:
+                self.sample_once()
+            except Exception:
+                # A collector failure must not leave an unjoinable background sampler.
+                self._stop.set()
+                return
             self._stop.wait(self.interval_seconds)
 
     def stop(self, timeout: float = 2.0) -> None:

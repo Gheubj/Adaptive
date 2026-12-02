@@ -2,7 +2,7 @@
 
 ## Status
 
-**IMPLEMENTATION FOUNDATION COMPLETE; PERFORMANCE VALIDATION NOT CLAIMED.**
+**IN PROGRESS; mandatory gate not passed; performance validation not claimed.**
 
 This phase adds safe local resource observation, deterministic admission, ownership protection,
 and an opt-in run preflight. It does not claim that automatic OS-level control improves inference.
@@ -33,6 +33,9 @@ output. Ruff lint is run for the affected code.
 
 No benchmark, stress test, model download, or paid/external inference was performed. Consequently,
 there is no GO claim for performance or desktop-impact improvement.
+
+The follow-up review and corrective-action matrix is in
+[PHASE_05_COMPLETION_REVIEW.md](PHASE_05_COMPLETION_REVIEW.md).
 
 ## Remaining work before a resource-control claim
 
