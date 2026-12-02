@@ -29,6 +29,11 @@ from adaptive_local.models import ModelRegistry
 from adaptive_local.optimization.autotune import AutoTuneController, TuneMode, TuneProfile
 from adaptive_local.optimization.autotune.cache import ProfileCache
 from adaptive_local.optimization.autotune.explanation import explain_profile
+from adaptive_local.resources.admission import AdmissionController
+from adaptive_local.resources.capabilities import detect_control_capabilities
+from adaptive_local.resources.controller import ResourceController
+from adaptive_local.resources.monitor import collect_snapshot
+from adaptive_local.resources.schemas import AdmissionRequest
 from adaptive_local.runtimes.artifacts import load_catalog
 from adaptive_local.runtimes.base import GenerationRequest
 from adaptive_local.runtimes.cache import RuntimeCache
@@ -47,6 +52,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", type=Path, help="path to adaptive.toml")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor", help="check local runtime readiness")
+    monitor = commands.add_parser(
+        "monitor", help="inspect local resource telemetry without control"
+    )
+    monitor.add_argument("--once", action="store_true", help="collect one bounded sample and exit")
+    monitor.add_argument("--json", action="store_true", dest="as_json")
+    monitor.add_argument("--interval", type=float, default=1.0)
     hardware = commands.add_parser("hardware", help="inspect and benchmark local hardware")
     hardware_sub = hardware.add_subparsers(dest="hardware_command", required=True)
     inspect_parser = hardware_sub.add_parser("inspect")
@@ -71,6 +82,11 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--threads", type=int)
     run.add_argument("--context-length", type=int)
     run.add_argument("--no-profile", action="store_true")
+    run.add_argument(
+        "--resource-management",
+        action="store_true",
+        help="experimental: enable only admission/FSM policy for this owned local run",
+    )
     run.add_argument("--profile", choices=tuple(item.value for item in TuneProfile))
     run.add_argument("--profile-cache", type=Path, default=Path(".adaptive/cache/autotune"))
     run.add_argument("--runtime", type=Path, help="explicit llama-server executable")
@@ -298,6 +314,30 @@ def _loaded(args: argparse.Namespace):
     return loaded
 
 
+def _monitor(args: argparse.Namespace) -> int:
+    if args.interval <= 0:
+        raise ValueError("--interval must be positive")
+    snapshot = collect_snapshot()
+    payload = snapshot.model_dump(mode="json")
+    payload["resource_management"] = {
+        "status": "monitoring_only",
+        "detail": "Phase 5 controls are not enabled by this command.",
+        "capabilities": [
+            capability.model_dump(mode="json") for capability in detect_control_capabilities()
+        ],
+    }
+    if args.as_json:
+        print(json.dumps(payload, indent=2))
+    else:
+        available = snapshot.available_ram_bytes.value
+        print("ADAPTIVE RESOURCE MONITOR")
+        print(f"Available RAM: {available if available is not None else 'unknown'} bytes")
+        print(f"CPU PSI some/avg10: {snapshot.cpu_psi.some_avg10}")
+        print(f"Memory PSI some/avg10: {snapshot.memory_psi.some_avg10}")
+        print("Control: monitoring only (no system settings were changed)")
+    return 0
+
+
 def _registry(path: Path) -> ModelRegistry:
     return ModelRegistry.load(path)
 
@@ -354,6 +394,28 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
             f"need at least {(model.path.stat().st_size + reserve) / 1024**3:.2f} GiB, "
             f"available {hardware.available_ram_bytes / 1024**3:.2f} GiB"
         )
+    policy = config.resource_policy.model_copy(update={"enabled": args.resource_management})
+    admission = AdmissionController(policy)
+    if policy.enabled:
+        snapshot = collect_snapshot()
+        controller = ResourceController(policy)
+        event = controller.observe(snapshot)
+        decision = admission.decide(
+            AdmissionRequest(
+                request_id="local-run",
+                estimated_memory_bytes=model.path.stat().st_size,
+            ),
+            available_bytes=snapshot.available_ram_bytes.value,
+            pressure=controller.classify(snapshot),
+            active_requests=0,
+            pending_requests=0,
+        )
+        if decision.status.value != "accept":
+            raise InsufficientResourcesError(
+                f"resource policy {decision.status.value}: {decision.reason}"
+            )
+        if event:
+            print(f"adaptive: resource state={event.current_state.value}", file=sys.stderr)
     request = GenerationRequest(
         prompt=args.prompt,
         max_tokens=args.max_tokens,
@@ -361,37 +423,40 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
         seed=args.seed,
         timeout_seconds=args.timeout or config.timeout_seconds,
     )
-    with LlamaCppAdapter(
-        runtime_path,
-        threads=requested_threads,
-        threads_batch=profile.selected.threads_batch if profile else None,
-        context_length=requested_context,
-        batch_size=profile.selected.batch_size if profile else None,
-        microbatch_size=profile.selected.microbatch_size if profile else None,
-        mmap=profile.selected.mmap if profile else None,
-        load_timeout_seconds=config.load_timeout_seconds,
-    ) as runtime:
-        runtime.load(model)
-        if args.stream:
-            for piece in runtime.stream(request):
-                print(piece, end="", flush=True)
-            print()
-        else:
-            result = runtime.generate(request)
-            print(result.text)
-            print(
-                json.dumps(
-                    {
-                        "model": model.model_id,
-                        "elapsed_seconds": result.elapsed_seconds,
-                        "prompt_tokens": result.prompt_tokens,
-                        "generated_tokens": result.generated_tokens,
-                        "tokens_per_second": result.tokens_per_second,
-                    },
-                    indent=2,
-                ),
-                file=sys.stderr,
-            )
+    try:
+        with LlamaCppAdapter(
+            runtime_path,
+            threads=requested_threads,
+            threads_batch=profile.selected.threads_batch if profile else None,
+            context_length=requested_context,
+            batch_size=profile.selected.batch_size if profile else None,
+            microbatch_size=profile.selected.microbatch_size if profile else None,
+            mmap=profile.selected.mmap if profile else None,
+            load_timeout_seconds=config.load_timeout_seconds,
+        ) as runtime:
+            runtime.load(model)
+            if args.stream:
+                for piece in runtime.stream(request):
+                    print(piece, end="", flush=True)
+                print()
+            else:
+                result = runtime.generate(request)
+                print(result.text)
+                print(
+                    json.dumps(
+                        {
+                            "model": model.model_id,
+                            "elapsed_seconds": result.elapsed_seconds,
+                            "prompt_tokens": result.prompt_tokens,
+                            "generated_tokens": result.generated_tokens,
+                            "tokens_per_second": result.tokens_per_second,
+                        },
+                        indent=2,
+                    ),
+                    file=sys.stderr,
+                )
+    finally:
+        admission.release("local-run")
     return 0
 
 
@@ -535,6 +600,8 @@ def main(argv: list[str] | None = None) -> int:
         for item in checks:
             print(f"{item.status:4} {item.name}: {item.detail}")
         return 1 if any(item.status == "FAIL" for item in checks) else 0
+    if args.command == "monitor":
+        return _monitor(args)
     if args.command == "hardware":
         if args.hardware_command == "inspect":
             profile = inspect_hardware(Path("."), config.runtime_path, refresh=args.refresh)

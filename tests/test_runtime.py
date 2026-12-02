@@ -4,6 +4,7 @@ import pytest
 
 from adaptive_local.errors import InferenceTimeoutError, RuntimeCrashedError
 from adaptive_local.models import LocalModel
+from adaptive_local.resources.ownership import OwnedProcess
 from adaptive_local.runtimes.base import GenerationRequest
 from adaptive_local.runtimes.llamacpp import LlamaCppAdapter
 from adaptive_local.runtimes.schemas import LifecycleState
@@ -44,10 +45,23 @@ def setup_runtime(tmp_path):
     return LlamaCppAdapter(executable), LocalModel("model", model_path)
 
 
+def mock_owned_process(monkeypatch):
+    owned = OwnedProcess(pid=12345, create_time=1.0, process_group_id=None)
+    monkeypatch.setattr(
+        "adaptive_local.resources.ownership.OwnedProcessRegistry.register",
+        lambda _self, _process: owned,
+    )
+    monkeypatch.setattr(
+        "adaptive_local.resources.ownership.OwnedProcessRegistry.validate",
+        lambda _self, _owned: True,
+    )
+
+
 def test_runtime_validate_metadata_and_generate(tmp_path, monkeypatch):
     runtime, model = setup_runtime(tmp_path)
     process = Mock()
     process.poll.return_value = None
+    mock_owned_process(monkeypatch)
     monkeypatch.setattr("subprocess.Popen", lambda *args, **kwargs: process)
     monkeypatch.setattr(
         "adaptive_local.runtimes.llamacpp.adapter._free_loopback_port", lambda: 18080
@@ -68,6 +82,7 @@ def test_runtime_reports_crash_during_load(tmp_path, monkeypatch):
     runtime, model = setup_runtime(tmp_path)
     process = Mock()
     process.poll.return_value = 2
+    mock_owned_process(monkeypatch)
     process.stderr.read.return_value = "bad model"
     monkeypatch.setattr("subprocess.Popen", lambda *args, **kwargs: process)
     monkeypatch.setattr(
@@ -82,6 +97,7 @@ def test_runtime_load_timeout_cleans_up(tmp_path, monkeypatch):
     runtime.load_timeout_seconds = 0.001
     process = Mock()
     process.poll.return_value = None
+    mock_owned_process(monkeypatch)
     monkeypatch.setattr("subprocess.Popen", lambda *args, **kwargs: process)
     monkeypatch.setattr(
         "adaptive_local.runtimes.llamacpp.adapter._free_loopback_port", lambda: 18080

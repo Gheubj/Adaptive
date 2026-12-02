@@ -21,6 +21,7 @@ from adaptive_local.errors import (
     UnsupportedCapabilityError,
 )
 from adaptive_local.models import LocalModel
+from adaptive_local.resources.ownership import OwnedProcess, OwnedProcessRegistry
 from adaptive_local.runtimes.artifacts import sha256_file
 from adaptive_local.runtimes.base import (
     GenerationRequest,
@@ -88,6 +89,8 @@ class LlamaCppAdapter(RuntimeAdapter):
         self._cancel = threading.Event()
         self._stderr = None
         self._effective_configuration: dict[str, object] | None = None
+        self._owned_process: OwnedProcess | None = None
+        self._owned_registry = OwnedProcessRegistry()
 
     def detect_capabilities(self) -> tuple[RuntimeCapability, ...]:
         status = SupportStatus.DETECTED if self.available() else SupportStatus.UNSUPPORTED
@@ -229,6 +232,7 @@ class LlamaCppAdapter(RuntimeAdapter):
             text=True,
             start_new_session=True,
         )
+        self._owned_process = self._owned_registry.register(self.process)
         self.model = model
         deadline = time.monotonic() + self.load_timeout_seconds
         while time.monotonic() < deadline:
@@ -389,8 +393,11 @@ class LlamaCppAdapter(RuntimeAdapter):
     def update_resources(self, **_changes: object) -> None:
         raise UnsupportedOperationError("llama.cpp resource changes require restart")
 
-    @staticmethod
-    def _signal_owned(process: subprocess.Popen[str], requested_signal: signal.Signals) -> None:
+    def _signal_owned(
+        self, process: subprocess.Popen[str], requested_signal: signal.Signals
+    ) -> None:
+        if self._owned_process is None or not self._owned_registry.validate(self._owned_process):
+            raise RuntimeUnavailableError("refusing to signal an unverified process")
         if isinstance(process.pid, int):
             os.killpg(process.pid, requested_signal)
         elif requested_signal == signal.SIGTERM:
@@ -466,6 +473,9 @@ class LlamaCppAdapter(RuntimeAdapter):
         }:
             self.lifecycle.transition(LifecycleState.FAILED)
         self.process = None
+        if self._owned_process is not None:
+            self._owned_registry.forget(self._owned_process)
+            self._owned_process = None
         self.model = None
         self.port = None
         if self._stderr:

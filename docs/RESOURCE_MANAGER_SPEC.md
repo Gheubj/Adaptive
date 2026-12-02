@@ -1,0 +1,46 @@
+# Phase 5 Resource Manager Specification
+
+## Scope and defaults
+
+Phase 5 is a local, Linux-oriented, safety-first resource-management foundation. Its default is
+observation only. `adaptive monitor --once --json` collects bounded local telemetry and never
+modifies a process or global system configuration.
+
+`adaptive run --resource-management` is an explicit experimental opt-in. It uses the current
+resource snapshot, deterministic pressure FSM, and in-memory reservation accounting before a
+local run. The default `adaptive run` behavior is unchanged.
+
+## Signals and provenance
+
+The sampler records CPU percentage, available RAM, swap use, load average, current-process usage,
+and Linux PSI from `/proc/pressure/{cpu,memory,io}`. Every metric has a source and availability
+status. Missing or malformed PSI is surfaced as unavailable; it is not silently treated as zero.
+
+## Admission and controller
+
+Admission returns `accept`, `defer`, or `reject`. Accepted requests reserve their estimated model
+memory atomically and preserve a configurable RAM reserve. Reservations are always released when
+the run exits. Unknown pressure is fail-safe and rejects new work.
+
+The controller has `normal`, `elevated`, `high`, `critical`, `recovery`, and `disabled` states.
+Thresholds, dwell time, and transition-rate limits live in `ResourcePolicy`. It produces an
+explainable event rather than performing an implicit operating-system action.
+
+## Ownership and controls
+
+Adaptive records PID, creation time, and process group only for a `Popen` child it started. Before
+signalling that child, it revalidates PID plus creation time to prevent PID-reuse mistakes. It does
+not discover, reprioritize, stop, or otherwise manage unrelated processes.
+
+The monitor detects cgroup v2, nice/ionice, and affinity availability without changing anything.
+Detection is not permission to control: cgroup delegation, writable child scope, and restoration
+would need separate verified evidence. No cgroup, priority, ionice, affinity, scheduler, driver,
+or global-system setting is changed in this release.
+
+## Boundaries and limitations
+
+- No GPU/VRAM, thermal, battery, or network telemetry is claimed as supported control input.
+- The model memory estimate is conservative and not a runtime-reported allocation.
+- The controller is not a trained model and does not promise lower latency or higher throughput.
+- This code has unit tests and local telemetry validation, not a completed real-hardware A/B/C
+  resource-control experiment. It must not be presented as an experimentally validated optimizer.

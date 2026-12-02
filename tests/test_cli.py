@@ -44,3 +44,11 @@ def test_cli_hardware_models_and_doctor(tmp_path, capsys):
     assert '"benchmark_results"' in capsys.readouterr().out
     assert main(["--config", str(config), "models", "list"]) == 0
     assert '"model_id": "m"' in capsys.readouterr().out
+
+
+def test_cli_monitor_once_json(capsys):
+    assert main(["monitor", "--once", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["resource_management"]["status"] == "monitoring_only"
+    assert payload["resource_management"]["capabilities"]
+    assert "memory_psi" in payload

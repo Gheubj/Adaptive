@@ -7,6 +7,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from adaptive_local.resources.schemas import ResourcePolicy
+
 
 class AdaptiveConfig(BaseModel):
     """Validated Phase 0 local runtime configuration."""
@@ -19,6 +21,7 @@ class AdaptiveConfig(BaseModel):
     threads: int = Field(6, ge=1, le=1024)
     context_length: int = Field(2048, ge=128)
     log_level: str = "INFO"
+    resource_policy: ResourcePolicy = Field(default_factory=ResourcePolicy)
 
 
 @dataclass(frozen=True)
