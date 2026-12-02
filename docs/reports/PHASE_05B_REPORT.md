@@ -74,8 +74,11 @@ resource control.
 - Secret-pattern scan and final diff checks: **passed**.
 - CI import repair: `TestRuntime` now lives in the dedicated `tests/helpers.py` module and pytest
   receives `pythonpath = ["tests"]`. This fixes collection in clean CI environments while retaining
-  the pre-existing legacy test-helper import style. GitHub Python 3.11/3.12 results are recorded
-  after the repaired branch is pushed and their runs complete.
+  the pre-existing legacy test-helper import style.
+- GitHub Actions for the repaired commit `f7ed03757bcc65e0785ddc5eed1770b89838b998`:
+  [run 46953488850](https://github.com/Gheubj/Adaptive/actions/runs/46953488850) and
+  [run 46953473929](https://github.com/Gheubj/Adaptive/actions/runs/46953473929) both **passed**
+  their Python 3.11 and Python 3.12 jobs.
 
 ## Scientific and operational limitations
 
