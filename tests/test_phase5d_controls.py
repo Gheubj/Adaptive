@@ -140,3 +140,48 @@ def test_runtime_replacement_invalidates_old_control_binding():
         backend.bind_runtime(new_child)
         assert backend.apply_affinity(old_child, (0,)).status is ControlStatus.BLOCKED
         assert registry.validate(new_child)
+
+
+def test_feedback_high_applies_only_explicitly_configured_owned_os_control():
+    """The production executor reaches the opt-in control hook at HIGH pressure."""
+    from adaptive_local.resources.actions import ActionExecutor, ActionStatus
+    from adaptive_local.resources.schemas import ControllerState
+
+    class SessionWithConfiguredControl:
+        def __init__(self) -> None:
+            self.applied = False
+
+        def reconcile_controller_state(self, _state):
+            return (False, False, False)
+
+        def controller_restrictions(self):
+            return (True, True, False)
+
+        def apply_owned_os_controls(self):
+            self.applied = True
+            return True
+
+    session = SessionWithConfiguredControl()
+    result = ActionExecutor(session).reconcile_controller_state(ControllerState.HIGH, "pressure")  # type: ignore[arg-type]
+    assert result.status is ActionStatus.APPLIED
+    assert session.applied is True
+
+
+def test_blocked_os_control_restoration_is_not_reported_as_success():
+    from adaptive_local.resources.actions import ActionExecutor, ActionStatus
+    from adaptive_local.resources.schemas import ControllerState
+
+    class SessionWithBlockedRestore:
+        def reconcile_controller_state(self, _state):
+            return (True, True, True)
+
+        def controller_restrictions(self):
+            return (False, False, False)
+
+        def restore_owned_os_controls(self):
+            return False
+
+    result = ActionExecutor(SessionWithBlockedRestore()).reconcile_controller_state(  # type: ignore[arg-type]
+        ControllerState.NORMAL, "recovery"
+    )
+    assert result.status is ActionStatus.FAILED

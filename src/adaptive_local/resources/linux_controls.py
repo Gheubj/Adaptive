@@ -110,6 +110,8 @@ class CgroupFilesystem(Protocol):
 
     def is_writable(self, path: str) -> bool: ...
 
+    def descendant_cgroup_procs(self, scope: str) -> tuple[str, ...]: ...
+
 
 class LocalCgroupFilesystem:
     """Filesystem adapter used only for an explicitly supplied cgroup scope."""
@@ -129,11 +131,20 @@ class LocalCgroupFilesystem:
     def is_writable(self, path: str) -> bool:
         return os.access(path, os.W_OK)
 
+    def descendant_cgroup_procs(self, scope: str) -> tuple[str, ...]:
+        root = Path(scope)
+        return tuple(
+            str(path)
+            for path in root.rglob("cgroup.procs")
+            if path.parent != root and path.is_file()
+        )
+
 
 @dataclass(frozen=True)
 class _AffinitySnapshot:
     cpus: tuple[int, ...]
     threads: tuple[int, ...]
+    thread_cpus: tuple[tuple[int, tuple[int, ...]], ...] = ()
 
 
 class LinuxResourceControlBackend:
@@ -238,7 +249,11 @@ class LinuxResourceControlBackend:
                     status=ControlStatus.BLOCKED,
                     reason="could not verify runtime worker threads",
                 )
-            self._affinity.setdefault(owned, _AffinitySnapshot(cpus=original, threads=threads))
+            thread_cpus = self._read_thread_affinities(process, threads)
+            self._affinity.setdefault(
+                owned,
+                _AffinitySnapshot(cpus=original, threads=threads, thread_cpus=thread_cpus),
+            )
             process.cpu_affinity(list(requested))
             verified_process, verified_error = self._owned_process(owned)
             if verified_error or verified_process is None:
@@ -249,6 +264,7 @@ class LinuxResourceControlBackend:
                 raise RuntimeError(
                     "effective affinity or worker-thread identity verification failed"
                 )
+            self._verify_thread_affinities(process, threads, requested)
             return ControlActionResult(
                 control="cpu-affinity",
                 status=ControlStatus.APPLIED,
@@ -281,9 +297,12 @@ class LinuxResourceControlBackend:
             )
         try:
             process.cpu_affinity(list(snapshot.cpus))
+            for thread_id, cpus in snapshot.thread_cpus:
+                os.sched_setaffinity(thread_id, cpus)
             effective = tuple(sorted(process.cpu_affinity()))
             if effective != snapshot.cpus:
                 raise RuntimeError("effective affinity restoration verification failed")
+            self._verify_thread_affinities(process, snapshot.threads, snapshot.cpus)
             self._affinity.pop(owned, None)
             return ControlActionResult(
                 control="cpu-affinity",
@@ -298,6 +317,28 @@ class LinuxResourceControlBackend:
                 reason="affinity restoration failed",
                 diagnostics=(f"{error.__class__.__name__}: {error}",),
             )
+
+    def _read_thread_affinities(
+        self, process: Any, thread_ids: tuple[int, ...]
+    ) -> tuple[tuple[int, tuple[int, ...]], ...]:
+        """Capture real worker affinity only for the real psutil-backed adapter."""
+        if self._process_factory is not psutil.Process or not hasattr(os, "sched_getaffinity"):
+            return ()
+        return tuple(
+            (thread_id, tuple(sorted(os.sched_getaffinity(thread_id)))) for thread_id in thread_ids
+        )
+
+    def _verify_thread_affinities(
+        self, process: Any, thread_ids: tuple[int, ...], expected: tuple[int, ...]
+    ) -> None:
+        if self._process_factory is not psutil.Process or not hasattr(os, "sched_getaffinity"):
+            return
+        live_ids = {thread.id for thread in process.threads()}
+        if not set(thread_ids).issubset(live_ids):
+            raise RuntimeError("runtime worker thread exited during affinity verification")
+        for thread_id in thread_ids:
+            if tuple(sorted(os.sched_getaffinity(thread_id))) != expected:
+                raise RuntimeError("runtime worker-thread affinity verification failed")
 
     def _scope_error(self, scope: str, owned: OwnedProcess) -> str | None:
         path = Path(scope)
@@ -319,6 +360,19 @@ class LinuxResourceControlBackend:
             return "cannot verify cgroup process membership"
         if owned.pid not in members:
             return "owned process is not a member of the supplied cgroup scope"
+        if members != {owned.pid}:
+            return "delegated cgroup scope has foreign process members"
+        descendants = getattr(self._filesystem, "descendant_cgroup_procs", None)
+        if not callable(descendants):
+            return "cannot verify delegated cgroup descendants"
+        try:
+            populated_descendants = tuple(
+                child for child in descendants(scope) if self._filesystem.read_text(child).strip()
+            )
+        except OSError:
+            return "cannot verify delegated cgroup descendants"
+        if populated_descendants:
+            return "delegated cgroup scope has populated descendant cgroups"
         return None
 
     def cgroup_capabilities(
@@ -390,35 +444,41 @@ class LinuxResourceControlBackend:
                 reason="; ".join(f"{item.control}: {item.reason}" for item in blocked),
             )
         previous: dict[str, str] = {}
-        written: list[str] = []
+        attempted: list[str] = []
+        original = self._cgroup.setdefault((owned, scope), {})
         try:
             for name, value in values.items():
                 path = f"{scope}/{name}"
                 previous[name] = self._filesystem.read_text(path).strip()
+                original.setdefault(name, previous[name])
+                attempted.append(name)
                 self._filesystem.write_text(path, value)
                 if self._filesystem.read_text(path).strip() != value:
                     raise RuntimeError(f"effective {name} did not match requested value")
-                written.append(name)
         except (OSError, RuntimeError) as error:
-            for name in reversed(written):
+            rollback_errors: list[str] = []
+            for name in reversed(attempted):
                 try:
                     self._filesystem.write_text(f"{scope}/{name}", previous[name])
-                except OSError:
-                    pass
+                    if self._filesystem.read_text(f"{scope}/{name}").strip() != previous[name]:
+                        raise RuntimeError(f"rollback readback failed for {name}")
+                except (OSError, RuntimeError) as rollback_error:
+                    rollback_errors.append(f"{name}: {rollback_error.__class__.__name__}")
+            if not self._cgroup[(owned, scope)]:
+                self._cgroup.pop((owned, scope), None)
             return ControlActionResult(
                 control="cgroup-v2",
                 status=ControlStatus.FAILED,
-                reason="cgroup action failed; written controls rolled back where possible",
+                reason="cgroup action failed; rollback was attempted and verified where possible",
                 previous_value=previous,
                 rollback_attempted=True,
-                diagnostics=(f"{error.__class__.__name__}: {error}",),
+                diagnostics=(f"{error.__class__.__name__}: {error}", *rollback_errors),
             )
-        self._cgroup[(owned, scope)] = previous
         return ControlActionResult(
             control="cgroup-v2",
             status=ControlStatus.APPLIED,
             reason="delegated cgroup controls verified",
-            previous_value=previous,
+            previous_value=dict(original),
             effective_value=values,
         )
 

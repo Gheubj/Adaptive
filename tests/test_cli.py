@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from adaptive_local.cli import main as cli_main
-from adaptive_local.cli.main import _run, main
+from adaptive_local.cli.main import _parser, _run, main
 from adaptive_local.config import AdaptiveConfig
 from adaptive_local.models import LocalModel, ModelRegistry
 from adaptive_local.resources.schemas import (
@@ -70,6 +70,23 @@ def test_cli_monitor_once_json(capsys):
     assert payload["resource_management"]["status"] == "monitoring_only"
     assert payload["resource_management"]["capabilities"]
     assert "memory_psi" in payload
+
+
+def test_managed_affinity_cli_option_is_explicit_and_resource_managed_only():
+    parsed = _parser().parse_args(
+        [
+            "run",
+            "model.gguf",
+            "--prompt",
+            "ok",
+            "--resource-management",
+            "--managed-affinity-cpus",
+            "0",
+            "1",
+        ]
+    )
+    assert parsed.resource_management is True
+    assert parsed.managed_affinity_cpus == [0, 1]
 
 
 def _startup_snapshot(*, cpu: float = 0.0, memory: float = 0.0, available: int = 10_000):

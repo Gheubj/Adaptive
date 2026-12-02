@@ -67,6 +67,9 @@ class FakeCgroupFilesystem:
         }
         self.writable = True
         self.fail_on: str | None = None
+        self.read_fail_on: str | None = None
+        self.read_fail_once_on: str | None = None
+        self.descendants: dict[str, str] = {}
 
     def exists(self, path: str) -> bool:
         return path in self.files
@@ -75,6 +78,11 @@ class FakeCgroupFilesystem:
         return path == "/delegated/adaptive"
 
     def read_text(self, path: str) -> str:
+        if path == self.read_fail_once_on:
+            self.read_fail_once_on = None
+            raise OSError("injected one-time readback failure")
+        if path == self.read_fail_on:
+            raise OSError("injected readback failure")
         return self.files[path]
 
     def write_text(self, path: str, value: str) -> None:
@@ -86,6 +94,9 @@ class FakeCgroupFilesystem:
 
     def is_writable(self, path: str) -> bool:
         return self.writable
+
+    def descendant_cgroup_procs(self, scope: str) -> tuple[str, ...]:
+        return tuple(self.descendants)
 
 
 @pytest.fixture
@@ -175,6 +186,51 @@ def test_cgroup_partial_failure_rolls_back_the_values_already_written(setup):
     assert result.status is ControlStatus.FAILED
     assert result.rollback_attempted is True
     assert filesystem.files["/delegated/adaptive/cpu.weight"].strip() == "100"
+
+
+def test_cgroup_readback_failure_rolls_back_the_attempted_write(setup):
+    backend, _process, owned, filesystem = setup
+    filesystem.read_fail_once_on = "/delegated/adaptive/cpu.weight"
+
+    result = backend.apply_cgroup(
+        owned, "/delegated/adaptive", CgroupControlRequest(cpu_weight=200)
+    )
+
+    assert result.status is ControlStatus.FAILED
+    assert result.rollback_attempted is True
+    assert filesystem.files["/delegated/adaptive/cpu.weight"].strip() == "100"
+
+
+def test_cgroup_restore_preserves_original_value_across_repeated_updates(setup):
+    backend, _process, owned, filesystem = setup
+    first = backend.apply_cgroup(owned, "/delegated/adaptive", CgroupControlRequest(cpu_weight=200))
+    second = backend.apply_cgroup(
+        owned, "/delegated/adaptive", CgroupControlRequest(cpu_weight=300)
+    )
+    restored = backend.restore_cgroup(owned, "/delegated/adaptive")
+
+    assert first.status is ControlStatus.APPLIED
+    assert second.status is ControlStatus.APPLIED
+    assert second.previous_value == {"cpu.weight": "100"}
+    assert restored.status is ControlStatus.RESTORED
+    assert filesystem.files["/delegated/adaptive/cpu.weight"].strip() == "100"
+
+
+def test_cgroup_requires_exclusive_member_and_empty_descendants(setup):
+    backend, _process, owned, filesystem = setup
+    filesystem.files["/delegated/adaptive/cgroup.procs"] = "42\n77\n"
+    foreign = backend.apply_cgroup(
+        owned, "/delegated/adaptive", CgroupControlRequest(cpu_weight=200)
+    )
+    assert foreign.status is ControlStatus.BLOCKED
+
+    filesystem.files["/delegated/adaptive/cgroup.procs"] = "42\n"
+    filesystem.descendants["/delegated/adaptive/child/cgroup.procs"] = "88\n"
+    filesystem.files["/delegated/adaptive/child/cgroup.procs"] = "88\n"
+    descendant = backend.apply_cgroup(
+        owned, "/delegated/adaptive", CgroupControlRequest(cpu_weight=200)
+    )
+    assert descendant.status is ControlStatus.BLOCKED
 
 
 def test_unsafe_scope_and_priority_control_are_truthfully_blocked(setup):

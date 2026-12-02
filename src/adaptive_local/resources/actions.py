@@ -82,6 +82,18 @@ class ActionExecutor:
             return "OS-control restoration reported failure"
         return None
 
+    def _apply_owned_os_controls(self) -> str | None:
+        apply = getattr(self._session, "apply_owned_os_controls", None)
+        if not callable(apply):
+            return None
+        try:
+            outcome = apply()
+        except (TypeError, ValueError, RuntimeError) as error:
+            return f"OS-control application failed: {error.__class__.__name__}: {error}"
+        if outcome is False:
+            return "OS-control application reported an unresolved state"
+        return None
+
     def execute(self, request: ActionRequest) -> ActionResult:
         try:
             previous, effective, changed = self._session.apply_action(request.action, request.value)
@@ -134,6 +146,18 @@ class ActionExecutor:
                 status=ActionStatus.FAILED,
                 reason=reason,
                 failure=restoration_failure,
+            )
+        application_failure = (
+            self._apply_owned_os_controls()
+            if state in {ControllerState.HIGH, ControllerState.CRITICAL}
+            else None
+        )
+        if application_failure:
+            return ActionResult(
+                action=action_for_controller_state(state),
+                status=ActionStatus.FAILED,
+                reason=reason,
+                failure=application_failure,
             )
         effective = self._session.controller_restrictions()
         changed = previous != effective

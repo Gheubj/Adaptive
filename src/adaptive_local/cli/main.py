@@ -35,6 +35,7 @@ from adaptive_local.resources.admission import AdmissionController
 from adaptive_local.resources.capabilities import detect_control_capabilities
 from adaptive_local.resources.controller import ResourceController
 from adaptive_local.resources.feedback import FeedbackCoordinator
+from adaptive_local.resources.linux_controls import LinuxResourceControlBackend
 from adaptive_local.resources.monitor import ResourceMonitor, collect_snapshot
 from adaptive_local.resources.schemas import AdmissionRequest
 from adaptive_local.resources.session import ManagedRuntimeSession, RequestState, SessionRequest
@@ -91,6 +92,15 @@ def _parser() -> argparse.ArgumentParser:
         "--resource-management",
         action="store_true",
         help="experimental: enable only admission/FSM policy for this owned local run",
+    )
+    run.add_argument(
+        "--managed-affinity-cpus",
+        type=int,
+        nargs="+",
+        help=(
+            "experimental opt-in: restrict only Adaptive's verified llama-server child "
+            "while feedback reaches HIGH or CRITICAL; requires --resource-management"
+        ),
     )
     run.add_argument("--profile", choices=tuple(item.value for item in TuneProfile))
     run.add_argument("--profile-cache", type=Path, default=Path(".adaptive/cache/autotune"))
@@ -409,6 +419,9 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
             f"need at least {(model.path.stat().st_size + reserve) / 1024**3:.2f} GiB, "
             f"available {hardware.available_ram_bytes / 1024**3:.2f} GiB"
         )
+    managed_affinity_cpus = tuple(getattr(args, "managed_affinity_cpus", ()) or ())
+    if managed_affinity_cpus and not args.resource_management:
+        raise ValueError("--managed-affinity-cpus requires --resource-management")
     policy = config.resource_policy.model_copy(update={"enabled": args.resource_management})
     admission = AdmissionController(policy)
     if policy.enabled:
@@ -481,6 +494,23 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
                     available_bytes=snapshot.available_ram_bytes.value or 0,
                 )
                 session.start()
+                if managed_affinity_cpus:
+                    identity = runtime.owned_process_identity()
+                    if identity is None:
+                        raise RuntimeError(
+                            "managed affinity requires a verified Adaptive-owned llama-server child"
+                        )
+                    registry, _owned = identity
+
+                    def owned_runtime_provider(adapter):
+                        evidence = adapter.owned_process_identity()
+                        return evidence[1] if evidence is not None else None
+
+                    session.configure_owned_os_controls(
+                        LinuxResourceControlBackend(registry),
+                        owned_runtime_provider,
+                        affinity_cpu_ids=managed_affinity_cpus,
+                    )
                 executor = ActionExecutor(session)
                 coordinator = FeedbackCoordinator(controller, executor, session)
                 # Initial preflight may already have placed the controller in a restrictive state.

@@ -35,8 +35,9 @@ the standalone monitor never claims to inspect another Adaptive process.
 The Phase 5B controller uses CPU/memory PSI and optional I/O PSI plus available-memory reserve as
 validated evidence. Ordinary changes require consecutive samples and state-dependent exit thresholds;
 critical or stale/missing mandatory telemetry follows a fail-closed path. These defaults are software
-policy values, not hardware-validated optimal thresholds. The controller only reconciles in-process
-session restrictions and never changes OS scheduling or cgroups.
+policy values, not hardware-validated optimal thresholds. By default the controller only reconciles
+in-process session restrictions. An OS control is reachable only through a separate explicit,
+owned-process opt-in described below; no ordinary command enables one implicitly.
 
 ## Managed session and actions
 
@@ -89,9 +90,14 @@ not discover, reprioritize, stop, or otherwise manage unrelated processes.
 The monitor detects cgroup v2, nice/ionice, and affinity availability without changing anything.
 Detection is not permission to control. The opt-in Linux control backend is limited to a process
 Adaptive launched and revalidated by PID plus creation time immediately before mutation and readback.
-CPU affinity can only restrict within the owned child's original allowed CPU set and restores that set.
-Cgroup changes require an explicitly supplied dedicated writable delegated cgroup-v2 child scope,
-owned-PID membership, supported control files, effective readback, and restoration. Only
+CPU affinity can only restrict within the owned child's original allowed CPU set, verifies the live
+runtime worker threads, and restores their captured affinity. The CLI exposes this experimental path
+only with both `--resource-management` and `--managed-affinity-cpus CPU [CPU ...]`; the feedback
+executor applies it only in HIGH or CRITICAL and restores it in NORMAL or DISABLED. Cgroup changes
+require an explicitly supplied dedicated writable delegated cgroup-v2 child scope, exactly one
+member (the owned PID), no populated descendants, supported control files, effective readback, and
+verified restoration. Original cgroup values are retained across repeated updates; a failed write or
+readback triggers a readback-verified rollback and a blocked restoration remains unresolved. Only
 `cpu.weight`, `cpu.max`, `memory.high`, and `io.weight` are supported when verified. Fixture tests
 are software evidence, not kernel delegation evidence. Nice/ionice remain blocked pending a reversible
 verified implementation. No unrelated-process, scheduler, driver, or global-system setting is changed.

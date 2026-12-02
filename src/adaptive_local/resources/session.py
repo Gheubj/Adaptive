@@ -103,6 +103,7 @@ class ManagedRuntimeSession:
         self._os_control_backend: Any | None = None
         self._owned_runtime_provider: Callable[[RuntimeAdapter], Any | None] | None = None
         self._bound_owned_runtime: Any | None = None
+        self._owned_affinity_cpu_ids: tuple[int, ...] = ()
         self._lifecycle_in_progress = False
         self._lifecycle_disabled = False
         self._lifecycle_epoch = 0
@@ -363,12 +364,34 @@ class ManagedRuntimeSession:
         self,
         backend: Any,
         owned_runtime_provider: Callable[[RuntimeAdapter], Any | None],
+        *,
+        affinity_cpu_ids: tuple[int, ...] = (),
     ) -> None:
         """Explicitly opt in to controls for verified runtime identities only."""
         with self._wake:
             self._os_control_backend = backend
             self._owned_runtime_provider = owned_runtime_provider
+            self._owned_affinity_cpu_ids = affinity_cpu_ids
             self._bind_owned_os_controls_locked()
+
+    def apply_owned_os_controls(self) -> bool:
+        """Apply explicitly configured controls only to the bound owned runtime."""
+        with self._wake:
+            if self._os_control_backend is None or self._bound_owned_runtime is None:
+                return True
+            if not self._owned_affinity_cpu_ids:
+                return True
+            result = self._os_control_backend.apply_affinity(
+                self._bound_owned_runtime, self._owned_affinity_cpu_ids
+            )
+            status = getattr(result.status, "value", result.status)
+            if status != "applied":
+                self._lifecycle_diagnostics.append(
+                    f"owned OS-control application unresolved: {status}"
+                )
+                return False
+            self._lifecycle_diagnostics.append("owned OS controls applied")
+            return True
 
     def restore_owned_os_controls(self) -> bool:
         """Restore only restrictions recorded for the current owned runtime."""
@@ -376,7 +399,10 @@ class ManagedRuntimeSession:
             if self._os_control_backend is None or self._bound_owned_runtime is None:
                 return True
             results = self._os_control_backend.restore_all(self._bound_owned_runtime)
-            failed = any(getattr(item.status, "value", item.status) == "failed" for item in results)
+            failed = any(
+                getattr(item.status, "value", item.status) in {"failed", "blocked"}
+                for item in results
+            )
             if failed:
                 self._lifecycle_diagnostics.append("owned OS-control restoration failed")
                 return False
