@@ -30,11 +30,13 @@ from adaptive_local.models import ModelRegistry
 from adaptive_local.optimization.autotune import AutoTuneController, TuneMode, TuneProfile
 from adaptive_local.optimization.autotune.cache import ProfileCache
 from adaptive_local.optimization.autotune.explanation import explain_profile
+from adaptive_local.resources.actions import ActionExecutor, ActionRequest
 from adaptive_local.resources.admission import AdmissionController
 from adaptive_local.resources.capabilities import detect_control_capabilities
 from adaptive_local.resources.controller import ResourceController
 from adaptive_local.resources.monitor import ResourceMonitor, collect_snapshot
 from adaptive_local.resources.schemas import AdmissionRequest
+from adaptive_local.resources.session import ManagedRuntimeSession, RequestState, SessionRequest
 from adaptive_local.runtimes.artifacts import load_catalog
 from adaptive_local.runtimes.base import GenerationRequest
 from adaptive_local.runtimes.cache import RuntimeCache
@@ -465,15 +467,59 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
             load_timeout_seconds=config.load_timeout_seconds,
         ) as runtime:
             runtime.load(model)
+            session: ManagedRuntimeSession | None = None
+            executor: ActionExecutor | None = None
             if policy.enabled and runtime.process and isinstance(runtime.process.pid, int):
+                session = ManagedRuntimeSession(
+                    runtime,
+                    model,
+                    policy,
+                    available_bytes=snapshot.available_ram_bytes.value or 0,
+                )
+                session.start()
+                executor = ActionExecutor(session)
+
+                def feedback(resource_snapshot):
+                    event = controller.observe(resource_snapshot)
+                    if event and event.action:
+                        executor.execute(ActionRequest(action=event.action, reason=event.reason))
+
                 monitor = ResourceMonitor(
                     interval_seconds=policy.sampling_interval_seconds,
                     history_size=policy.history_size,
                     runtime_pid=runtime.process.pid,
-                    on_snapshot=controller.observe,
+                    on_snapshot=feedback,
                 )
                 monitor.start()
-            if args.stream:
+            if policy.enabled and session:
+                if args.stream:
+                    raise ValueError(
+                        "streaming is not yet supported with managed resource sessions"
+                    )
+                submitted = session.submit(
+                    SessionRequest(
+                        request_id="local-run",
+                        generation=request,
+                        estimated_memory_bytes=estimate.maximum_bytes,
+                    )
+                )
+                if submitted not in {RequestState.ADMITTED, RequestState.DEFERRED}:
+                    raise InsufficientResourcesError(f"session admission: {submitted.value}")
+                while True:
+                    current = session.status("local-run")
+                    if current and current.state in {
+                        RequestState.COMPLETED,
+                        RequestState.FAILED,
+                        RequestState.CANCELLED,
+                        RequestState.REJECTED,
+                    }:
+                        break
+                    time.sleep(0.01)
+                if current is None or current.state != RequestState.COMPLETED or not current.result:
+                    raise RuntimeError(current.error if current else "managed request lost")
+                result = current.result
+                print(result.text)
+            elif args.stream:
                 for piece in runtime.stream(request):
                     print(piece, end="", flush=True)
                 print()
@@ -496,6 +542,8 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
     finally:
         if monitor:
             monitor.stop()
+        if "session" in locals() and session:
+            session.shutdown()
         admission.release("local-run")
     return 0
 

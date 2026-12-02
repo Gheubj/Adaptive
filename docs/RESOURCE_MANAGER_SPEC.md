@@ -30,6 +30,15 @@ Manual disable is sticky for that controller instance: later observations cannot
 During an explicit managed run, the bounded monitor observes the owned runtime PID while it exists;
 the standalone monitor never claims to inspect another Adaptive process.
 
+## Managed session and actions
+
+The opt-in run path uses an internal, process-local `ManagedRuntimeSession`: one worker executes
+requests through the existing RuntimeAdapter while a bounded queue tracks explicit request states.
+Foreground and background requests share reservation accounting; deferred background work remains
+queued until a `RESUME_BACKGROUND` action. `ActionExecutor` changes only in-process session state
+(admission pause/reject, background deferral, and admission limit). It performs no operating-system
+control. Accounting is not coordinated across separate Adaptive CLI processes.
+
 ## Ownership and controls
 
 Adaptive records PID, creation time, and process group only for a `Popen` child it started. Before
