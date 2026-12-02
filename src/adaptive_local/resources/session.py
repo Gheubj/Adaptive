@@ -6,6 +6,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Any
 
 from adaptive_local.models import LocalModel
 from adaptive_local.resources.actions import ActionType
@@ -99,6 +100,9 @@ class ManagedRuntimeSession:
         self._runtime_config = runtime_config
         self._runtime_factory = runtime_factory
         self._on_runtime_rebound = on_runtime_rebound
+        self._os_control_backend: Any | None = None
+        self._owned_runtime_provider: Callable[[RuntimeAdapter], Any | None] | None = None
+        self._bound_owned_runtime: Any | None = None
         self._lifecycle_in_progress = False
         self._lifecycle_disabled = False
         self._lifecycle_epoch = 0
@@ -355,6 +359,30 @@ class ManagedRuntimeSession:
             self._on_runtime_rebound = callback
             self._notify_rebound_locked()
 
+    def configure_owned_os_controls(
+        self,
+        backend: Any,
+        owned_runtime_provider: Callable[[RuntimeAdapter], Any | None],
+    ) -> None:
+        """Explicitly opt in to controls for verified runtime identities only."""
+        with self._wake:
+            self._os_control_backend = backend
+            self._owned_runtime_provider = owned_runtime_provider
+            self._bind_owned_os_controls_locked()
+
+    def restore_owned_os_controls(self) -> bool:
+        """Restore only restrictions recorded for the current owned runtime."""
+        with self._wake:
+            if self._os_control_backend is None or self._bound_owned_runtime is None:
+                return True
+            results = self._os_control_backend.restore_all(self._bound_owned_runtime)
+            failed = any(getattr(item.status, "value", item.status) == "failed" for item in results)
+            if failed:
+                self._lifecycle_diagnostics.append("owned OS-control restoration failed")
+                return False
+            self._lifecycle_diagnostics.append("owned OS controls restored")
+            return True
+
     def maintain(self, *, now: float | None = None, pressure: bool = False) -> bool:
         """Unload an idle owned runtime only at a safe request boundary.
 
@@ -484,6 +512,7 @@ class ManagedRuntimeSession:
             self._lifecycle_in_progress = False
             self._paused = self._reject_new = False
             self._lifecycle_diagnostics.append("runtime restart completed")
+            self._bind_owned_os_controls_locked()
             self._notify_rebound_locked()
             self._wake.notify_all()
         return True
@@ -505,6 +534,7 @@ class ManagedRuntimeSession:
         self._runtime_state = RuntimeSessionState.READY
         self._runtime_resident_bytes = self._model_resident_bytes()
         self._last_activity_monotonic = time.monotonic()
+        self._bind_owned_os_controls_locked()
         self._notify_rebound_locked()
 
     def _verify_healthy(self, runtime: RuntimeAdapter) -> None:
@@ -563,6 +593,17 @@ class ManagedRuntimeSession:
         pid = getattr(process, "pid", None)
         self._on_runtime_rebound(pid if isinstance(pid, int) else None)
 
+    def _bind_owned_os_controls_locked(self) -> None:
+        if self._os_control_backend is None or self._owned_runtime_provider is None:
+            return
+        owned = self._owned_runtime_provider(self.runtime)
+        if owned is None:
+            self._lifecycle_diagnostics.append("owned OS controls unavailable for runtime identity")
+            self._bound_owned_runtime = None
+            return
+        self._os_control_backend.bind_runtime(owned)
+        self._bound_owned_runtime = owned
+
     def _has_eligible_pending_locked(self) -> bool:
         if self._paused or not self._telemetry_healthy:
             return False
@@ -616,6 +657,7 @@ class ManagedRuntimeSession:
             self._lifecycle_diagnostics.append(
                 f"restart failed: {error.__class__.__name__}: {error}"
             )
+            self._bind_owned_os_controls_locked()
             self._notify_rebound_locked()
             self._wake.notify_all()
         return False
@@ -646,6 +688,9 @@ class ManagedRuntimeSession:
             if worker.is_alive():
                 self._shutdown_error = f"worker did not stop within {timeout:g} seconds"
                 raise RuntimeError(self._shutdown_error)
+        if not self.restore_owned_os_controls():
+            self._shutdown_error = "owned OS-control restoration failed"
+            raise RuntimeError(self._shutdown_error)
         try:
             if self._runtime_loaded:
                 self._unload_runtime(self.runtime)

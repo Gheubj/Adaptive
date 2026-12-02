@@ -65,6 +65,23 @@ class ActionExecutor:
     def __init__(self, session: ManagedRuntimeSession):
         self._session = session
 
+    def _restore_owned_os_controls(self) -> str | None:
+        """Ask an opt-in session binding to restore its own OS restrictions.
+
+        Sessions without an OS-control binding retain their established
+        in-process-only behavior.
+        """
+        restore = getattr(self._session, "restore_owned_os_controls", None)
+        if not callable(restore):
+            return None
+        try:
+            outcome = restore()
+        except (TypeError, ValueError, RuntimeError) as error:
+            return f"OS-control restoration failed: {error.__class__.__name__}: {error}"
+        if outcome is False:
+            return "OS-control restoration reported failure"
+        return None
+
     def execute(self, request: ActionRequest) -> ActionResult:
         try:
             previous, effective, changed = self._session.apply_action(request.action, request.value)
@@ -74,6 +91,18 @@ class ActionExecutor:
                 status=ActionStatus.FAILED,
                 reason=request.reason,
                 failure=f"{error.__class__.__name__}: {error}",
+            )
+        restoration_failure = (
+            self._restore_owned_os_controls()
+            if request.action == ActionType.RESTORE_POLICY
+            else None
+        )
+        if restoration_failure:
+            return ActionResult(
+                action=request.action,
+                status=ActionStatus.FAILED,
+                reason=request.reason,
+                failure=restoration_failure,
             )
         return ActionResult(
             action=request.action,
@@ -93,6 +122,18 @@ class ActionExecutor:
                 status=ActionStatus.FAILED,
                 reason=reason,
                 failure=f"{error.__class__.__name__}: {error}",
+            )
+        restoration_failure = (
+            self._restore_owned_os_controls()
+            if state in {ControllerState.NORMAL, ControllerState.DISABLED}
+            else None
+        )
+        if restoration_failure:
+            return ActionResult(
+                action=action_for_controller_state(state),
+                status=ActionStatus.FAILED,
+                reason=reason,
+                failure=restoration_failure,
             )
         effective = self._session.controller_restrictions()
         changed = previous != effective

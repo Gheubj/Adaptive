@@ -87,9 +87,14 @@ signalling that child, it revalidates PID plus creation time to prevent PID-reus
 not discover, reprioritize, stop, or otherwise manage unrelated processes.
 
 The monitor detects cgroup v2, nice/ionice, and affinity availability without changing anything.
-Detection is not permission to control: cgroup delegation, writable child scope, and restoration
-would need separate verified evidence. No cgroup, priority, ionice, affinity, scheduler, driver,
-or global-system setting is changed in this release.
+Detection is not permission to control. The opt-in Linux control backend is limited to a process
+Adaptive launched and revalidated by PID plus creation time immediately before mutation and readback.
+CPU affinity can only restrict within the owned child's original allowed CPU set and restores that set.
+Cgroup changes require an explicitly supplied dedicated writable delegated cgroup-v2 child scope,
+owned-PID membership, supported control files, effective readback, and restoration. Only
+`cpu.weight`, `cpu.max`, `memory.high`, and `io.weight` are supported when verified. Fixture tests
+are software evidence, not kernel delegation evidence. Nice/ionice remain blocked pending a reversible
+verified implementation. No unrelated-process, scheduler, driver, or global-system setting is changed.
 
 ## Boundaries and limitations
 

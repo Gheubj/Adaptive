@@ -10,9 +10,11 @@
 
 ## Status
 
-Implementation/interface validation is **PARTIAL**: Adaptive detects cgroup v2 and reports that
-delegation must be verified before use. Real cgroup validation is **BLOCKED**. No cgroup was
-created, modified, or populated during this diagnosis.
+Software acceptance is **PASSED** using an injected cgroup filesystem fixture: explicit scope,
+membership, controller, permission, write/readback, partial rollback, and restoration behavior are
+covered deterministically. This is not real kernel evidence. Real cgroup validation is **BLOCKED**:
+the current cgroup root and `cgroup.procs` are not writable. No real cgroup was created, modified,
+or populated during this diagnosis.
 
 ## Missing prerequisite
 

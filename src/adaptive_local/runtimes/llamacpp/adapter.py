@@ -114,6 +114,12 @@ class LlamaCppAdapter(RuntimeAdapter):
             ),
         )
 
+    def owned_process_identity(self) -> tuple[OwnedProcessRegistry, OwnedProcess] | None:
+        """Return verified ownership evidence for opt-in process-local controls."""
+        if self._owned_process is None or not self._owned_registry.validate(self._owned_process):
+            return None
+        return self._owned_registry, self._owned_process
+
     def validate_configuration(self, config: RuntimeConfig) -> ValidatedRuntimeConfig:
         unsupported = []
         if config.runtime_id != "llama.cpp":
