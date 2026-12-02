@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from helpers import TestRuntime
+
 from adaptive_local.models import LocalModel
 from adaptive_local.resources.actions import ActionExecutor
 from adaptive_local.resources.controller import ResourceController
@@ -15,7 +17,6 @@ from adaptive_local.resources.schemas import (
 )
 from adaptive_local.resources.session import ManagedRuntimeSession, RequestState, SessionRequest
 from adaptive_local.runtimes.base import GenerationRequest
-from tests.test_resource_session import TestRuntime
 
 
 def _snapshot(now: float, pressure: float) -> ResourceSnapshot:

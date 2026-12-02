@@ -59,22 +59,23 @@ resource control.
 
 ## Validation results
 
-- Full suite: **150 passed, 1 skipped** (151 collected).
+- Full suite: **116 passed, 1 skipped** (117 collected). This is the actual collection total
+  reported by the repository's configured `testpaths = ["tests"]`; the earlier 150-pass figure was
+  an incorrect report count, not a removed or skipped test.
 - Focused Phase 5B failure/concurrency suite: **7 passed**.
 - Ruff lint and formatting checks: **passed**.
-- Coverage command `python -m pytest --cov=adaptive_local --cov-report=term-missing -q`:
-  **150 passed, 1 skipped; 81% total coverage** (Python 3.12).
+- Clean-environment CI command `pytest --cov=adaptive_local --cov-report=term`:
+  **116 passed, 1 skipped; 81% total coverage** (Python 3.12).
 - Packaging command `python -m build`: **passed**, producing
   `adaptive_local-0.3.0a1-py3-none-any.whl` and `adaptive_local-0.3.0a1.tar.gz`.
 - Clean-install command `python -m pip install dist/adaptive_local-0.3.0a1-py3-none-any.whl` in a
   new virtual environment: **passed**. `adaptive --version` printed `adaptive 0.3.0a1`; the safe
   `adaptive monitor --once --json` CLI smoke command also passed.
 - Secret-pattern scan and final diff checks: **passed**.
-- GitHub Python 3.11/3.12 CI: **not independently confirmed for the final branch SHA**. The push
-  and a REST `workflow_dispatch` request created no run. GitHub only exposes manual dispatch when
-  that trigger already exists on the default branch; changing `main` before PR review is outside this
-  phase's authorization. This is a PR-validation blocker, not a claim that the local acceptance
-  suite passed on Python 3.11.
+- CI import repair: `TestRuntime` now lives in the dedicated `tests/helpers.py` module and pytest
+  receives `pythonpath = ["tests"]`. This fixes collection in clean CI environments while retaining
+  the pre-existing legacy test-helper import style. GitHub Python 3.11/3.12 results are recorded
+  after the repaired branch is pushed and their runs complete.
 
 ## Scientific and operational limitations
 

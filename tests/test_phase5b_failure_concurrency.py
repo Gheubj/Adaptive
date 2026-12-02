@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 import pytest
+from helpers import TestRuntime
 
 from adaptive_local.models import LocalModel
 from adaptive_local.resources.actions import (
@@ -27,7 +28,6 @@ from adaptive_local.resources.schemas import (
 )
 from adaptive_local.resources.session import ManagedRuntimeSession, RequestState, SessionRequest
 from adaptive_local.runtimes.base import GenerationRequest
-from tests.test_resource_session import TestRuntime
 
 
 def _snapshot(now: float, pressure: float) -> ResourceSnapshot:

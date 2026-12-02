@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import threading
 import time
 from pathlib import Path
 
 import pytest
+from helpers import TestRuntime
 
 from adaptive_local.models import LocalModel
 from adaptive_local.resources.actions import (
@@ -27,48 +27,7 @@ from adaptive_local.resources.schemas import (
 from adaptive_local.resources.session import ManagedRuntimeSession, RequestState, SessionRequest
 from adaptive_local.runtimes.base import (
     GenerationRequest,
-    GenerationResult,
-    RuntimeAdapter,
-    RuntimeMetadata,
 )
-
-
-class TestRuntime(RuntimeAdapter):
-    __test__ = False
-
-    def __init__(self):
-        self.loaded = False
-        self.gate = threading.Event()
-        self.calls: list[str] = []
-
-    def available(self):
-        return True
-
-    def validate(self, model):
-        return ()
-
-    def load(self, model):
-        self.loaded = True
-
-    def generate(self, request):
-        self.calls.append(request.prompt)
-        self.gate.wait(1)
-        return GenerationResult("ok", 1, 1, 0.01, 1.0)
-
-    def stream(self, request):
-        yield "ok"
-
-    def stop(self):
-        self.loaded = False
-
-    def unload(self):
-        self.loaded = False
-
-    def cancel(self):
-        return True
-
-    def metadata(self):
-        return RuntimeMetadata("test", None, "test", (), None)
 
 
 def _session():
