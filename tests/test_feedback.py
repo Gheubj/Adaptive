@@ -83,3 +83,16 @@ def test_coordinator_disable_is_sticky_and_tick_fails_closed():
     # Disable removes controller policy only; telemetry fail-closed protection remains.
     assert session.snapshot()["reject_new"] is True
     session.shutdown()
+
+
+def test_coordinator_rejects_duplicate_and_future_telemetry():
+    clock = [1.0]
+    coordinator, session = _coordinator(clock)
+    coordinator.observe(_snapshot(1, 0))
+    assert session.snapshot()["telemetry_healthy"] is True
+    coordinator.observe(_snapshot(1, 0))
+    assert session.snapshot()["telemetry_healthy"] is False
+    clock[0] = 2
+    coordinator.observe(_snapshot(3, 0))
+    assert session.snapshot()["telemetry_healthy"] is False
+    session.shutdown()

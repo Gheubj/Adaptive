@@ -34,7 +34,8 @@
 - `tests/test_resource_session.py::test_reconciliation_removes_critical_restrictions_on_elevated`
   verifies path-independent effective session policy.
 - `tests/test_feedback.py` uses the production coordinator with a deterministic clock to verify
-  critical cooldown bypass, sticky disable and telemetry silence behavior.
+  initial reconciliation, critical cooldown bypass, sticky disable, telemetry silence, duplicate
+  timestamps and future telemetry behavior.
 
 ## Remaining Phase 5B work before completion
 

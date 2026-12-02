@@ -485,6 +485,7 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
                 coordinator = FeedbackCoordinator(controller, executor, session)
                 # Initial preflight may already have placed the controller in a restrictive state.
                 coordinator.observe(snapshot)
+                coordinator.start_watchdog()
 
                 def feedback(resource_snapshot):
                     coordinator.observe(resource_snapshot)
@@ -510,6 +511,7 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
                         request_id="local-run",
                         generation=request,
                         estimated_memory_bytes=estimate.maximum_bytes,
+                        deadline_monotonic=time.monotonic() + request.timeout_seconds,
                     )
                 )
                 if submitted not in {RequestState.ADMITTED, RequestState.DEFERRED}:
@@ -521,6 +523,7 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
                         RequestState.FAILED,
                         RequestState.CANCELLED,
                         RequestState.REJECTED,
+                        RequestState.TIMED_OUT,
                     }:
                         break
                     time.sleep(0.01)
