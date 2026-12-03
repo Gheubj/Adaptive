@@ -62,5 +62,5 @@ jobs:
           twine check dist/*
 
       - name: Publish verified distributions to PyPI
-        # pypa/gh-action-pypi-publish v1.13.0, pinned to its reviewed tag commit.
-        uses: pypa/gh-action-pypi-publish@ed0c53931b1dc9bd32cbe73a98c7f6766f8a527e
+        # Reviewed upstream commit with Twine 7 support for Core Metadata 2.5.
+        uses: pypa/gh-action-pypi-publish@291acab77c1c711c0667da4695ad2f428dcf00f3
