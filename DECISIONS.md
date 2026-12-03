@@ -132,3 +132,17 @@ Management Experimental Validation**. Resource management remains explicit opt-i
 cgroup controls remain unavailable for production execution; unmanaged inference is unchanged; and
 AutoTune remains research-only. Phase 5R must be completed before claiming validated Resource
 Manager performance or promoting unverified OS controls to production defaults.
+
+## ADR-0020: runtime selection is evidence-only and fails closed
+
+Decision: Phase 7 lists roadmap runtimes separately from verified implementations. Automatic
+selection requires a locally executable, compatible runtime with a recorded build identity; unknown,
+unsupported, incompatible, or merely described engines are excluded. Explicit selection cannot
+override this requirement. The only implemented adapter on the current host is llama.cpp for
+Linux x86_64 CPU + GGUF. A last-known-good selection is reused only when the model hash, hardware
+fingerprint, runtime identifier and build identity match. Optimization packs require exact
+provenance and validated status.
+
+Rationale: a larger model file, a runtime name, or a mocked test is not evidence that an engine is
+compatible, higher quality, or faster. This prevents implicit installation or backend substitution.
+A second real runtime and paired measured evidence remain mandatory for the Phase 7 gate.

@@ -18,6 +18,10 @@ Items here are not authorized Phase 0 work:
 - improve stale install-lock recovery without risking concurrent installation corruption;
 - parse GGUF architecture/tokenizer/template metadata in a future authorized phase;
 - add additional inference engines only in their roadmap phase;
+- Phase 7: after owner approval, review provenance, license, immutable revision, dependencies and
+  resource requirements for a second runtime (ik_llama.cpp is the Linux CPU candidate), then run
+  the shared real-runtime contract suite and frozen paired measurements before any performance or
+  quality claim;
 - revisit the Python import namespace only if ownership or coexistence conditions change.
 - validate AutoTune on real Windows, macOS, GPU and multi-NUMA systems before expanding support;
 - add a verified physical-core sibling topology probe before enabling affinity search;
