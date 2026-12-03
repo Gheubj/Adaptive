@@ -2,7 +2,7 @@
 
 ## Status
 
-**SOFTWARE FOUNDATION IMPLEMENTED / RUNNER-SCOPED REAL VALIDATION PREPARED / REAL GATE NOT YET RUN.**
+**SOFTWARE FOUNDATION IMPLEMENTED / REAL MULTI-RUNTIME VALIDATION DEFERRED.**
 
 Phase 7 is not complete and makes no claim that Adaptive has selected the fastest or highest-quality
 runtime. The release target is development version `0.6.0a1`; no tag, release, or publication was
@@ -54,10 +54,15 @@ is the reviewed public Qwen GGUF: `Qwen/Qwen2.5-0.5B-Instruct-GGUF`, revision
 `74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db`, 491,400,032 bytes,
 Apache-2.0. A mismatch blocks the run.
 
-To execute: Actions → **Phase 7B Runtime Research** → **Run workflow** → choose
-`codex/adaptive-phase7` → **Run workflow**. Download the `phase7b-runtime-research-*` artifact and
-read `final-status.json`. A green workflow means it completed safely, not that the experiment passed.
-No dispatch has occurred from this change, so no runner measurement is claimed.
+Two manual workflow attempts on 2026-12-03 stopped before compilation, model download, inference or
+artifact creation. The immediate cause was a workflow-script defect: it called `disk_usage()` on the
+artifact directory before creating that directory (`FileNotFoundError`). Commit `99f776d` fixes this
+by creating the directory at the start of preflight; it is intentionally held on a separate local
+fix branch and has not been pushed or merged. No rerun is planned during this deferral.
+
+When the work resumes: merge that minimal fix, open **Actions** → **Phase 7B Runtime Research** →
+**Run workflow**, select `main`, and inspect `final-status.json` in the uploaded artifact. A green
+workflow means it completed safely, not that the experiment passed.
 
 ## Phase 7B local preflight
 
@@ -101,9 +106,9 @@ results to semantically similar prompts.
 | Runtime registry and compatibility facts | PASS (software) | `runtimes/intelligence.py`; compatibility matrix |
 | Common adapter contract | PASS (software) | `tests/runtime_contract.py`, `tests/test_runtime_contract.py` |
 | Fail-closed CLI engine selection | PASS (software) | `tests/test_runtime_intelligence.py`, `tests/test_cli.py` |
-| Two real runtimes contract-tested | NOT RUN | manual isolated GitHub workflow prepared; no artifact yet |
-| Paired real measurements | NOT RUN | frozen runner protocol prepared; no artifact yet |
-| Quality-normalized selection evidence | NOT RUN | paired quality evidence does not exist |
+| Two real runtimes contract-tested | DEFERRED | runner workflow stopped before preflight evidence; no artifact |
+| Paired real measurements | DEFERRED | no runtime was compiled or executed |
+| Quality-normalized selection evidence | DEFERRED | paired quality evidence does not exist |
 | LKG and validated optimization-pack safety | PASS (software) | `tests/test_runtime_intelligence.py` |
 | Comparative-evidence selection guard | PASS (software) | `tests/test_runtime_intelligence.py` |
 
@@ -116,14 +121,14 @@ the wheel installed into a fresh virtual environment with declared dependencies,
 `adaptive 0.6.0a1`, accepted `adaptive runtime --help`, and passed `pip check`. `twine check` was
 not run because Twine is not a declared development dependency in the isolated test environment.
 
-## Conditions to resume
+## Deferral and conditions to resume
 
-Before real validation, free at least 4 GiB of available RAM and restore usable swap headroom without
-terminating unrelated processes through Adaptive. Then re-run preflight, clone only the reviewed
-upstream revision into an Adaptive-managed isolated location, record the source and built-binary
-SHA-256 values, build with bounded parallelism, and validate the adapter against the frozen contract
-and paired protocol. Record failures as evidence; do not silently substitute a backend or declare
-mock results to be benchmark results.
+Phase 7B software work can continue, but the original Phase 7 completion gate cannot be claimed
+until the real validation is resumed. Before that, push and merge `99f776d`, then use either a quiet
+local host with at least 4 GiB available RAM and usable swap or the isolated runner. Clone only the
+reviewed upstream revisions, record source and binary SHA-256 values, build with bounded parallelism,
+and validate both adapters against the frozen contract and paired protocol. Record failures as
+evidence; do not silently substitute a backend or declare mock results to be benchmark results.
 
 Phase 5R stays deferred under ADR-0019. AutoTune remains research-only and Resource Manager stays
 explicit opt-in.

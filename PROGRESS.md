@@ -58,4 +58,8 @@ and compatible GGUF model; and last-known-good evidence is keyed to model hash, 
 and runtime build identity. The current host has one verified llama.cpp runtime only. No ik_llama.cpp
 or other independently verified runtime is installed, and available memory/swap headroom is not safe
 for the frozen paired measurement protocol. Therefore the Phase 7 multi-runtime gate is **blocked**;
-mocked contract tests and selection tests are not presented as real multi-runtime validation.
+mocked contract tests and selection tests are not presented as real multi-runtime validation. The
+manual GitHub Actions research workflow was attempted twice but stopped before any build, model
+download or inference because its artifact directory was measured before it existed. A one-line local
+fix is recorded in `99f776d`; real validation is deferred rather than repeatedly rerunning a known
+broken workflow.
