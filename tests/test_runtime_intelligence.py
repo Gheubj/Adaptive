@@ -8,9 +8,11 @@ from adaptive_local.models import LocalModel
 from adaptive_local.runtimes.errors import RuntimeNotFoundError
 from adaptive_local.runtimes.factory import create_runtime_adapter
 from adaptive_local.runtimes.intelligence import (
+    ComparativeEvidenceStore,
     OptimizationPack,
     OptimizationPackRegistry,
     RuntimeDescriptor,
+    RuntimeMeasurement,
     RuntimeSelectionStore,
     RuntimeSelector,
     RuntimeVerification,
@@ -148,3 +150,80 @@ def test_factory_refuses_described_but_unimplemented_runtime(tmp_path: Path) -> 
     executable.chmod(0o755)
     with pytest.raises(RuntimeNotFoundError, match="not implemented"):
         create_runtime_adapter("ik_llama.cpp", executable)
+
+
+def test_auto_selection_uses_only_clear_validated_comparative_evidence(tmp_path: Path) -> None:
+    llama = tmp_path / "llama-server"
+    ik = tmp_path / "ik-llama-server"
+    for executable in (llama, ik):
+        executable.write_text("runtime")
+        executable.chmod(0o755)
+    model = _model(tmp_path)
+    evidence = ComparativeEvidenceStore(tmp_path / "evidence.json")
+    for runtime_id, interval in (("llama.cpp", (2.0, 2.5)), ("ik_llama.cpp", (1.0, 1.5))):
+        evidence.register(
+            RuntimeMeasurement(
+                runtime_id=runtime_id,
+                runtime_build_identity="test-build",
+                model_sha256=model.file_sha256 or "",
+                hardware_fingerprint="host-a",
+                workload_fingerprint="default",
+                sample_count=8,
+                quality_passed=True,
+                reliability_passed=True,
+                validation_status="validated",
+                end_to_end_latency_ci_seconds=interval,
+                provenance="randomized paired test",
+            )
+        )
+    selector = RuntimeSelector(
+        (_descriptor("llama.cpp", llama), _descriptor("ik_llama.cpp", ik)),
+        RuntimeSelectionStore(tmp_path / "selection.json"),
+        evidence,
+    )
+    selected = selector.select(
+        model,
+        platform_name="linux",
+        architecture="x86_64",
+        hardware_fingerprint="host-a",
+    )
+    assert selected.runtime_id == "ik_llama.cpp"
+    assert selected.selection_basis == "measured_evidence"
+
+
+def test_overlapping_evidence_cannot_change_verified_default(tmp_path: Path) -> None:
+    llama = tmp_path / "llama-server"
+    ik = tmp_path / "ik-llama-server"
+    for executable in (llama, ik):
+        executable.write_text("runtime")
+        executable.chmod(0o755)
+    model = _model(tmp_path)
+    evidence = ComparativeEvidenceStore(tmp_path / "evidence.json")
+    for runtime_id, interval in (("llama.cpp", (1.0, 2.0)), ("ik_llama.cpp", (1.5, 2.5))):
+        evidence.register(
+            RuntimeMeasurement(
+                runtime_id=runtime_id,
+                runtime_build_identity="test-build",
+                model_sha256=model.file_sha256 or "",
+                hardware_fingerprint="host-a",
+                workload_fingerprint="default",
+                sample_count=8,
+                quality_passed=True,
+                reliability_passed=True,
+                validation_status="validated",
+                end_to_end_latency_ci_seconds=interval,
+                provenance="randomized paired test",
+            )
+        )
+    selected = RuntimeSelector(
+        (_descriptor("llama.cpp", llama), _descriptor("ik_llama.cpp", ik)),
+        RuntimeSelectionStore(tmp_path / "selection.json"),
+        evidence,
+    ).select(
+        model,
+        platform_name="linux",
+        architecture="x86_64",
+        hardware_fingerprint="host-a",
+    )
+    assert selected.runtime_id == "llama.cpp"
+    assert selected.selection_basis == "verified_default"

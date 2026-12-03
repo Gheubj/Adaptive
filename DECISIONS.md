@@ -146,3 +146,17 @@ provenance and validated status.
 Rationale: a larger model file, a runtime name, or a mocked test is not evidence that an engine is
 compatible, higher quality, or faster. This prevents implicit installation or backend substitution.
 A second real runtime and paired measured evidence remain mandatory for the Phase 7 gate.
+
+## ADR-0021: comparative runtime evidence must be quality-gated and conclusive
+
+Decision: automatic runtime selection may consume comparative measurements only when each record
+matches the exact model hash, hardware fingerprint, workload and runtime build, has validated
+provenance, at least eight samples, passed quality and reliability checks, and has a bounded latency
+confidence interval. It may switch from the verified default only when the candidate's upper
+end-to-end latency bound is strictly below every alternative's lower bound. Overlap, stale identity,
+unknown quality, missing evidence or failed persistence is inconclusive and leaves the safe default
+in place.
+
+Rationale: availability, a binary hash, an individual fast run or a mean without uncertainty cannot
+justify a performance selection. This preserves the original Phase 7 evidence requirement while
+allowing the selector to consume actual validated evidence once it exists.

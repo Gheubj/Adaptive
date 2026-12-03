@@ -7,9 +7,11 @@ from adaptive_local.runtimes.base import (
 from adaptive_local.runtimes.factory import create_runtime_adapter
 from adaptive_local.runtimes.installer import RuntimeInstaller
 from adaptive_local.runtimes.intelligence import (
+    ComparativeEvidenceStore,
     OptimizationPack,
     OptimizationPackRegistry,
     RuntimeDescriptor,
+    RuntimeMeasurement,
     RuntimeSelection,
     RuntimeSelectionStore,
     RuntimeSelector,
@@ -30,9 +32,11 @@ __all__ = [
     "RuntimeConfigurationChangeAssessment",
     "RuntimeInstaller",
     "RuntimeMetadata",
+    "ComparativeEvidenceStore",
     "OptimizationPack",
     "OptimizationPackRegistry",
     "RuntimeDescriptor",
+    "RuntimeMeasurement",
     "RuntimeSelection",
     "RuntimeSelectionStore",
     "RuntimeSelector",

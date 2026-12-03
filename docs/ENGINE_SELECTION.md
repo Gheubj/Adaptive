@@ -26,7 +26,10 @@ When a second runtime is verified, the benchmark engine must run the frozen pair
 `auto` can use comparative performance evidence. That protocol uses the same GGUF bytes, prompt and
 chat template, context length, thread budget, generation settings and resource conditions, with
 randomized independent blocks and reported uncertainty. Quality and output correctness remain
-separate gates from timing.
+separate gates from timing. The selector accepts evidence only when both runtime records are
+validated, have at least eight samples, pass quality and reliability gates, match the exact model,
+hardware, workload and runtime-build identities, and the candidate's end-to-end latency CI is
+strictly below every alternative's lower bound. Overlap is deliberately inconclusive.
 
 Runtime-specific optimization packs are optional local records. Adaptive accepts them only after
 they are marked `validated` and include provenance for the exact model SHA-256 and runtime build.

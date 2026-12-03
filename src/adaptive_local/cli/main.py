@@ -47,6 +47,7 @@ from adaptive_local.runtimes.cache import RuntimeCache
 from adaptive_local.runtimes.errors import RuntimeManagementError
 from adaptive_local.runtimes.installer import RuntimeInstaller
 from adaptive_local.runtimes.intelligence import (
+    ComparativeEvidenceStore,
     RuntimeSelectionStore,
     RuntimeSelector,
     builtin_runtime_descriptors,
@@ -273,7 +274,11 @@ def _runtime_selector(runtime_path: Path, cache_root: Path) -> RuntimeSelector:
     descriptors = (discovered,) + tuple(
         item for item in builtin_runtime_descriptors() if item.runtime_id != "llama.cpp"
     )
-    return RuntimeSelector(descriptors, RuntimeSelectionStore(cache_root / "selection.json"))
+    return RuntimeSelector(
+        descriptors,
+        RuntimeSelectionStore(cache_root / "selection.json"),
+        ComparativeEvidenceStore(cache_root / "comparative-evidence.json"),
+    )
 
 
 def _runtime_command(args: argparse.Namespace, config) -> int:

@@ -37,6 +37,27 @@ No external runtime, model weight, driver, package or benchmark was downloaded o
 phase. There are therefore **not two real runtimes contract-tested**, and there are **no paired
 quality/TTFT/TPOT/throughput/resource measurements**.
 
+## Phase 7B preflight
+
+The owner authorized a bounded `ik_llama.cpp` acquisition and validation attempt. The official
+upstream is [ikawrakow/ik_llama.cpp](https://github.com/ikawrakow/ik_llama.cpp), public under MIT;
+its documented CPU build needs CMake and a functional C++17 compiler, and the project identifies
+CPU AVX2-or-better as a fully functional backend. The reviewed immutable `main` revision is
+`24152da2357bbf849558d698f567f5c8616008e8`. No source, binary, dependency or installation script
+was downloaded or executed.
+
+Read-only host preflight on 2026-12-03 found 14 GiB RAM with about 1.4 GiB available, a 4 GiB swap
+space essentially fully used, about 30 GiB free disk, and active desktop/Codex/browser workloads.
+The CPU is an x86_64 AMD Ryzen 5 PRO 6650U with AVX2. Disk and CPU are sufficient for a future
+isolated build, but memory and swap headroom are not sufficient for safe runtime loading or paired
+measurements. Per the frozen safety rule, no build, runtime execution, model loading, contract run,
+or benchmark was attempted; no unrelated process or system setting was changed.
+
+Phase 7B additionally implements an atomic comparative-evidence store. Automatic selection can use
+`measured_evidence` only after two exact-match records are validated, quality- and reliability-gated,
+include provenance, contain at least eight samples, and show a non-overlapping latency confidence
+interval. Synthetic tests verify this guard, but no synthetic record is persisted as host evidence.
+
 ## Gate matrix
 
 | Phase 7 requirement | Result | Evidence |
@@ -48,10 +69,11 @@ quality/TTFT/TPOT/throughput/resource measurements**.
 | Paired real measurements | BLOCKED | no second runtime; unsafe memory/swap headroom |
 | Quality-normalized selection evidence | BLOCKED | paired quality evidence does not exist |
 | LKG and validated optimization-pack safety | PASS (software) | `tests/test_runtime_intelligence.py` |
+| Comparative-evidence selection guard | PASS (software) | `tests/test_runtime_intelligence.py` |
 
 ## Local validation
 
-On 2026-12-03, the full local regression run completed with **169 passed, 1 skipped** and **81%**
+On 2026-12-03, the full local regression run completed with **171 passed, 1 skipped** and **81%**
 coverage on Python 3.12. Focused runtime/CLI/contract checks completed with **26 passed**. Ruff
 lint and formatting checks passed. A wheel and sdist for `adaptive-local 0.6.0a1` built successfully;
 the wheel installed into a fresh virtual environment with declared dependencies, reported
@@ -60,12 +82,12 @@ not run because Twine is not a declared development dependency in the isolated t
 
 ## Conditions to resume
 
-Before real validation, the owner must authorize a specific second runtime after review of its
-upstream provenance, license, immutable revision, build/dependency chain, supported model formats,
-and resource requirements. Prepare a quiet host with sufficient free RAM and swap, retain the
-existing verified model/runtime evidence, then run the frozen paired protocol in an isolated local
-environment. Record failures as evidence; do not silently substitute a backend or declare mock
-results to be benchmark results.
+Before real validation, free at least 4 GiB of available RAM and restore usable swap headroom without
+terminating unrelated processes through Adaptive. Then re-run preflight, clone only the reviewed
+upstream revision into an Adaptive-managed isolated location, record the source and built-binary
+SHA-256 values, build with bounded parallelism, and validate the adapter against the frozen contract
+and paired protocol. Record failures as evidence; do not silently substitute a backend or declare
+mock results to be benchmark results.
 
 Phase 5R stays deferred under ADR-0019. AutoTune remains research-only and Resource Manager stays
 explicit opt-in.

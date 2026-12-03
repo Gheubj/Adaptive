@@ -22,6 +22,9 @@ Items here are not authorized Phase 0 work:
   resource requirements for a second runtime (ik_llama.cpp is the Linux CPU candidate), then run
   the shared real-runtime contract suite and frozen paired measurements before any performance or
   quality claim;
+- Phase 7B environment prerequisite: wait for a quiet host with at least 4 GiB available RAM and
+  usable swap headroom, then safely build the reviewed ik_llama.cpp revision in an Adaptive-managed
+  location and record source/binary hashes before contract tests or measurements;
 - revisit the Python import namespace only if ownership or coexistence conditions change.
 - validate AutoTune on real Windows, macOS, GPU and multi-NUMA systems before expanding support;
 - add a verified physical-core sibling topology probe before enabling affinity search;

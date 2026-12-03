@@ -7,7 +7,7 @@ format have been verified.
 | Runtime | Current host status | Eligible for `--engine auto` | Verified format/backend | Limitation |
 |---|---|---:|---|---|
 | llama.cpp | Locally verified | Yes | GGUF / Linux x86_64 CPU | Single-runtime evidence only; no cross-engine claim |
-| ik_llama.cpp | Unknown; not installed | No | None | Needs owner-approved provenance review, adapter and real contract test |
+| ik_llama.cpp | Source reviewed; not installed | No | None | Pinned upstream `24152da2357bbf849558d698f567f5c8616008e8`; needs safe build, adapter and real contract test |
 | ExLlamaV3 | Unknown; no CUDA evidence | No | None | No verified CUDA runtime on this host |
 | MLX-LM | Unsupported on this host | No | None | Linux x86_64 cannot validate Apple Silicon runtime |
 | vLLM | Unknown; not installed | No | None | No compatible installation or accelerator evidence |

@@ -83,6 +83,106 @@ class OptimizationPack:
     provenance: str
 
 
+@dataclass(frozen=True)
+class RuntimeMeasurement:
+    """A validated, quality-gated observation for one runtime configuration."""
+
+    runtime_id: str
+    runtime_build_identity: str
+    model_sha256: str
+    hardware_fingerprint: str
+    workload_fingerprint: str
+    sample_count: int
+    quality_passed: bool
+    reliability_passed: bool
+    validation_status: str
+    end_to_end_latency_ci_seconds: tuple[float, float]
+    provenance: str
+
+    def eligible(self) -> bool:
+        low, high = self.end_to_end_latency_ci_seconds
+        return (
+            self.validation_status == "validated"
+            and self.sample_count >= 8
+            and self.quality_passed
+            and self.reliability_passed
+            and bool(self.provenance.strip())
+            and 0 <= low <= high
+        )
+
+
+class ComparativeEvidenceStore:
+    """Atomic local store for quality-gated comparative runtime evidence."""
+
+    _lock = threading.Lock()
+
+    def __init__(self, path: Path):
+        self.path = path
+
+    @staticmethod
+    def _key(
+        model_sha256: str | None, hardware_fingerprint: str | None, workload_fingerprint: str
+    ) -> str | None:
+        if not model_sha256 or not hardware_fingerprint:
+            return None
+        return f"{model_sha256}:{hardware_fingerprint}:{workload_fingerprint}"
+
+    def records(
+        self,
+        model_sha256: str | None,
+        hardware_fingerprint: str | None,
+        workload_fingerprint: str,
+    ) -> tuple[RuntimeMeasurement, ...]:
+        key = self._key(model_sha256, hardware_fingerprint, workload_fingerprint)
+        if key is None or not self.path.is_file():
+            return ()
+        try:
+            payload = json.loads(self.path.read_text())
+            return tuple(
+                RuntimeMeasurement(**item) for item in payload.get("comparisons", {}).get(key, ())
+            )
+        except (OSError, json.JSONDecodeError, TypeError):
+            return ()
+
+    def register(self, measurement: RuntimeMeasurement) -> None:
+        if not measurement.eligible():
+            raise ValueError("comparative evidence must be validated, quality-gated and bounded")
+        key = self._key(
+            measurement.model_sha256,
+            measurement.hardware_fingerprint,
+            measurement.workload_fingerprint,
+        )
+        assert key is not None
+        with self._lock:
+            current: dict[str, object] = {"comparisons": {}}
+            if self.path.is_file():
+                try:
+                    current = json.loads(self.path.read_text())
+                except (OSError, json.JSONDecodeError):
+                    return
+            comparisons = current.setdefault("comparisons", {})
+            if not isinstance(comparisons, dict):
+                return
+            existing = [
+                item
+                for item in comparisons.get(key, [])
+                if not (
+                    item.get("runtime_id") == measurement.runtime_id
+                    and item.get("runtime_build_identity") == measurement.runtime_build_identity
+                )
+            ]
+            existing.append(asdict(measurement))
+            comparisons[key] = existing
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self.path.with_suffix(self.path.suffix + ".tmp")
+            with temporary.open("w") as stream:
+                json.dump(current, stream, indent=2, sort_keys=True)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            temporary.replace(self.path)
+
+
 class RuntimeSelectionStore:
     """Atomic last-known-good evidence store; records only completed requests."""
 
@@ -189,9 +289,15 @@ class OptimizationPackRegistry:
 
 
 class RuntimeSelector:
-    def __init__(self, descriptors: tuple[RuntimeDescriptor, ...], store: RuntimeSelectionStore):
+    def __init__(
+        self,
+        descriptors: tuple[RuntimeDescriptor, ...],
+        store: RuntimeSelectionStore,
+        evidence_store: ComparativeEvidenceStore | None = None,
+    ):
         self.descriptors = descriptors
         self.store = store
+        self.evidence_store = evidence_store
 
     def select(
         self,
@@ -201,6 +307,7 @@ class RuntimeSelector:
         platform_name: str | None = None,
         architecture: str | None = None,
         hardware_fingerprint: str | None = None,
+        workload_fingerprint: str = "default",
     ) -> RuntimeSelection:
         platform_name = (platform_name or platform.system()).lower()
         architecture = (architecture or platform.machine()).lower()
@@ -232,6 +339,16 @@ class RuntimeSelector:
                 return RuntimeSelection(
                     selected.runtime_id, selected.executable, "last_known_good", excluded
                 )
+        measured = self._measured_winner(
+            eligible,
+            model.file_sha256,
+            hardware_fingerprint,
+            workload_fingerprint,
+        )
+        if measured is not None and measured.executable is not None:
+            return RuntimeSelection(
+                measured.runtime_id, measured.executable, "measured_evidence", excluded
+            )
         selected = eligible.get("llama.cpp") or next(iter(eligible.values()), None)
         if selected is None or selected.executable is None:
             detail = "; ".join(f"{name}: {reason}" for name, reason in sorted(excluded.items()))
@@ -239,6 +356,37 @@ class RuntimeSelector:
         return RuntimeSelection(
             selected.runtime_id, selected.executable, "verified_default", excluded
         )
+
+    def _measured_winner(
+        self,
+        eligible: dict[str, RuntimeDescriptor],
+        model_sha256: str | None,
+        hardware_fingerprint: str | None,
+        workload_fingerprint: str,
+    ) -> RuntimeDescriptor | None:
+        if self.evidence_store is None:
+            return None
+        evidence = {
+            item.runtime_id: item
+            for item in self.evidence_store.records(
+                model_sha256, hardware_fingerprint, workload_fingerprint
+            )
+            if item.eligible()
+            and item.runtime_id in eligible
+            and eligible[item.runtime_id].build_identity == item.runtime_build_identity
+        }
+        if len(evidence) < 2:
+            return None
+        candidate = min(evidence.values(), key=lambda item: item.end_to_end_latency_ci_seconds[1])
+        candidate_high = candidate.end_to_end_latency_ci_seconds[1]
+        other_lows = [
+            item.end_to_end_latency_ci_seconds[0]
+            for runtime_id, item in evidence.items()
+            if runtime_id != candidate.runtime_id
+        ]
+        if other_lows and candidate_high < min(other_lows):
+            return eligible[candidate.runtime_id]
+        return None
 
     def record_success(
         self, selection: RuntimeSelection, model: LocalModel, *, hardware_fingerprint: str
