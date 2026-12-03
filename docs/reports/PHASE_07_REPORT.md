@@ -2,7 +2,7 @@
 
 ## Status
 
-**SOFTWARE FOUNDATION IMPLEMENTED / REAL MULTI-RUNTIME VALIDATION BLOCKED BY VERIFIED RUNNER LIMITATION.**
+**SOFTWARE FOUNDATION IMPLEMENTED / REAL MULTI-RUNTIME VALIDATION PENDING AUTHORIZED RUNNER EXECUTION.**
 
 Phase 7 is not complete and makes no claim that Adaptive has selected the fastest or highest-quality
 runtime. The release target is development version `0.6.0a1`; no tag, release, or publication was
@@ -44,7 +44,10 @@ to relax the paired-measurement gate. `.github/workflows/runtime-research.yml` i
 dispatched, isolated Linux x86_64 GitHub Actions workflow with read-only repository permission, a
 55-minute bound, one build job, no credentials or publishing, and a reproducible artifact upload.
 It records **BLOCKED** without compiling or downloading a model if the runner lacks at least 4 GiB
-available RAM, 1 GiB free swap, or 8 GiB free disk. Any result applies only to that runner.
+available RAM, 1 GiB free swap, or 8 GiB free disk. The updated workflow first verifies that it is
+an ephemeral GitHub-hosted Linux VM, provisions up to 2 GiB temporary runner-local swap when
+supported, confirms usable swap in preflight, and removes that swap at job completion. Any result
+applies only to that runner.
 
 It pins `llama.cpp` to `a300a9c33462f23d9d61e951650d249486f2b0f6` and `ik_llama.cpp` to
 `24152da2357bbf849558d698f567f5c8616008e8`; it records compiler/CMake versions, source revisions,
@@ -57,11 +60,10 @@ Apache-2.0. A mismatch blocks the run.
 Two manual workflow attempts on 2026-12-03 stopped before compilation, model download, inference or
 artifact creation. The immediate cause was a workflow-script defect: it called `disk_usage()` on the
 artifact directory before creating that directory (`FileNotFoundError`). Commit `99f776d` fixes this
-by creating the directory at the start of preflight; it is intentionally held on a separate local
-fix branch and has not been pushed or merged. This is an infrastructure defect, not a hardware
+by creating the directory at the start of preflight. This is an infrastructure defect, not a hardware
 limitation or an experimental result.
 
-The fixed workflow ran on 2026-12-03 at [GitHub Actions run 47186165364](https://github.com/Gheubj/Adaptive/actions/runs/47186165364),
+The first fixed workflow ran on 2026-12-03 at [GitHub Actions run 47186165364](https://github.com/Gheubj/Adaptive/actions/runs/47186165364),
 for branch SHA `5dd1ac03f2ace1d7ddd4088bd06e2799e4e69848`. It completed safely and uploaded its
 environment artifact. The preflight correctly returned `BLOCKED`: Linux x86_64 runner, 4 CPUs,
 15,554,957,312 bytes available RAM and 94,388,133,888 bytes free disk met the frozen requirements,
@@ -69,9 +71,12 @@ but `swap_free_bytes` was `0`, below the required 1,073,741,824 bytes. The scrip
 clone or build either runtime, download the GGUF, load a model, issue inference, or create comparative
 measurements. This is a verified runner capability limitation, not evidence about either runtime.
 
-When the work resumes: merge that minimal fix, open **Actions** → **Phase 7B Runtime Research** →
-**Run workflow**, select `main`, and inspect `final-status.json` in the uploaded artifact. A green
-workflow means it completed safely, not that the experiment passed.
+The next authorized runner execution uses frozen protocol `phase7b-frozen-paired-v2`: it runs
+eight randomized, interleaved blocks per engine; measures real streaming TTFT, derived TPOT,
+prefill/decode throughput, end-to-end time, and peak owned process-tree RSS; runs the shared real
+adapter contract; and verifies the production evidence selector plus its conservative fallback.
+Only sanitized JSON/JSONL evidence is uploaded. A green workflow means it completed safely, not
+that the experiment passed.
 
 ## Phase 7B local preflight
 
@@ -115,17 +120,17 @@ results to semantically similar prompts.
 | Runtime registry and compatibility facts | PASS (software) | `runtimes/intelligence.py`; compatibility matrix |
 | Common adapter contract | PASS (software) | `tests/runtime_contract.py`, `tests/test_runtime_contract.py` |
 | Fail-closed CLI engine selection | PASS (software) | `tests/test_runtime_intelligence.py`, `tests/test_cli.py` |
-| Two real runtimes contract-tested | BLOCKED | runner has zero free swap; no build or runtime execution authorized |
-| Paired real measurements | BLOCKED | frozen 1 GiB swap precondition was not met |
-| Quality-normalized selection evidence | BLOCKED | no paired quality evidence exists |
+| Two real runtimes contract-tested | PENDING | authorized workflow has not yet completed the corrected protocol |
+| Paired real measurements | PENDING | no real measurements exist until the corrected runner job completes |
+| Quality-normalized selection evidence | PENDING | no paired quality evidence exists |
 | LKG and validated optimization-pack safety | PASS (software) | `tests/test_runtime_intelligence.py` |
 | Comparative-evidence selection guard | PASS (software) | `tests/test_runtime_intelligence.py` |
 
 ## Local validation
 
-On 2026-12-03, the full local regression run completed with **174 passed, 1 skipped** and **81%**
-coverage on Python 3.12. Focused runtime/CLI/contract checks completed with **26 passed**. Ruff
-lint and formatting checks passed. A wheel and sdist for `adaptive-local 0.6.0a1` built successfully;
+On 2026-12-03, the full local regression run completed with **180 passed, 1 skipped** and **81%**
+coverage on Python 3.12. Focused runtime-intelligence and research-workflow checks completed with
+**17 passed**. Ruff lint and formatting checks passed. A wheel and sdist for `adaptive-local 0.6.0a1` built successfully;
 the wheel installed into a fresh virtual environment with declared dependencies, reported
 `adaptive 0.6.0a1`, accepted `adaptive runtime --help`, and passed `pip check`. `twine check` was
 not run because Twine is not a declared development dependency in the isolated test environment.
@@ -133,12 +138,12 @@ not run because Twine is not a declared development dependency in the isolated t
 ## Verified limitation and conditions to resume
 
 Phase 7B software work can continue, but the original Phase 7 completion gate cannot be claimed
-until the real validation runs. The preflight directory repair and regression test are in PR #8;
-after its merge, use a runner or local host with at least 4 GiB available RAM, at least 1 GiB usable
-swap, and 8 GiB free disk. Clone only the reviewed upstream revisions, record source and binary
-SHA-256 values, build with bounded parallelism, and validate both adapters against the frozen
-contract and paired protocol. Record failures as evidence; do not silently substitute a backend or
-declare mock results to be benchmark results.
+until the real validation runs. PR #8 includes the preflight repair, regression test and
+runner-local temporary-swap procedure. Its future GitHub-hosted runner still must meet the frozen
+4 GiB RAM, 1 GiB usable-swap and 8 GiB disk thresholds after provisioning. Clone only the reviewed
+upstream revisions, record source and binary SHA-256 values, build with bounded parallelism, and
+validate both adapters against the frozen contract and paired protocol. Record failures as evidence;
+do not silently substitute a backend or declare mock results to be benchmark results.
 
 Phase 5R stays deferred under ADR-0019. AutoTune remains research-only and Resource Manager stays
 explicit opt-in.

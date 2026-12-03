@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Manual, runner-scoped Phase 7B multi-runtime experiment.
 
-This program is intentionally not a local developer convenience command.  It is
-called only by ``runtime-research.yml`` after a fresh runner preflight, writes all
-evidence to an artifact directory, and records BLOCKED rather than guessing when a
-mandatory resource or provenance condition is missing.
+The workflow is deliberately separate from ordinary CI. It runs real measurements
+only on an ephemeral GitHub-hosted Linux VM and publishes sanitized evidence;
+model bytes, checkouts, binaries, and temporary swap stay outside its artifacts.
 """
 
 from __future__ import annotations
@@ -12,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import platform
 import random
@@ -19,16 +19,27 @@ import shutil
 import statistics
 import subprocess
 import sys
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 import psutil
 
+from adaptive_local.errors import InferenceTimeoutError
 from adaptive_local.models import LocalModel
 from adaptive_local.runtimes.base import GenerationRequest
+from adaptive_local.runtimes.errors import GenerationCancelledError
 from adaptive_local.runtimes.factory import create_runtime_adapter
-from adaptive_local.runtimes.intelligence import workload_fingerprint
+from adaptive_local.runtimes.intelligence import (
+    ComparativeEvidenceStore,
+    RuntimeDescriptor,
+    RuntimeMeasurement,
+    RuntimeSelectionStore,
+    RuntimeSelector,
+    RuntimeVerification,
+    workload_fingerprint,
+)
 
 IK_REVISION = "24152da2357bbf849558d698f567f5c8616008e8"
 LLAMA_REVISION = "a300a9c33462f23d9d61e951650d249486f2b0f6"
@@ -37,8 +48,17 @@ MODEL_REVISION = "9217f5db79a29953eb74d5343926648285ec7e67"
 MODEL_FILE = "qwen2.5-0.5b-instruct-q4_k_m.gguf"
 MODEL_SHA256 = "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
 MODEL_SIZE = 491400032
-PROMPT = "Reply with exactly: ok"
-PROTOCOL = "phase7b-frozen-paired-v1"
+EXACT_PROMPT = "Reply with exactly: ok"
+BENCHMARK_PROMPT = (
+    "Explain, in three concise sentences, why deterministic benchmarks need randomized paired "
+    "blocks. Use plain English."
+)
+PROTOCOL = "phase7b-frozen-paired-v2"
+CONTRACT_PROTOCOL = "phase7b-real-runtime-contract-v2"
+THREADS = 1
+CONTEXT_LENGTH = 2048
+BLOCKS_PER_RUNTIME = 8
+BENCHMARK_TOKENS = 64
 
 
 def sha256(path: Path) -> str:
@@ -62,15 +82,18 @@ def command(*args: str, cwd: Path | None = None) -> str:
 
 
 def preflight(root: Path) -> tuple[bool, dict[str, object]]:
+    """Verify fixed safety requirements after creating the evidence directory."""
     root.mkdir(parents=True, exist_ok=True)
-    memory = psutil.virtual_memory()
-    swap = psutil.swap_memory()
-    disk = shutil.disk_usage(root)
-    details = {
+    memory, swap, disk = psutil.virtual_memory(), psutil.swap_memory(), shutil.disk_usage(root)
+    hosted = os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    temporary_swap_provisioned = os.environ.get("PHASE7B_SWAP_PROVISIONED") == "true"
+    details: dict[str, object] = {
         "status": "ready",
         "platform": platform.platform(),
         "machine": platform.machine(),
         "cpu_count": os.cpu_count(),
+        "github_hosted_runner": hosted,
+        "temporary_swap_provisioned": temporary_swap_provisioned,
         "ram_available_bytes": memory.available,
         "swap_free_bytes": swap.free,
         "disk_free_bytes": disk.free,
@@ -79,11 +102,15 @@ def preflight(root: Path) -> tuple[bool, dict[str, object]]:
             "swap_free_bytes": 1 * 1024**3,
             "disk_free_bytes": 8 * 1024**3,
             "build_jobs": 1,
+            "threads": THREADS,
+            "context_length": CONTEXT_LENGTH,
         },
     }
     ready = (
         sys.platform == "linux"
         and platform.machine().lower() in {"x86_64", "amd64"}
+        and hosted
+        and temporary_swap_provisioned
         and memory.available >= 4 * 1024**3
         and swap.free >= 1 * 1024**3
         and disk.free >= 8 * 1024**3
@@ -114,62 +141,180 @@ def clone_and_build(source: str, revision: str, root: Path, label: str) -> Path:
     return matches[0]
 
 
-def contract_and_benchmark(
-    runtime_id: str, executable: Path, model: LocalModel, blocks: list[str]
-) -> tuple[dict[str, object], list[dict[str, object]]]:
-    adapter = create_runtime_adapter(runtime_id, executable)
-    if not adapter.available() or adapter.validate(model):
-        raise RuntimeError(f"{runtime_id} failed availability/model validation")
-    adapter.load(model)
-    metadata = adapter.metadata()
-    first = adapter.generate(GenerationRequest(PROMPT, max_tokens=8, timeout_seconds=90))
-    events = tuple(
-        adapter.stream_events(GenerationRequest(PROMPT, max_tokens=8, timeout_seconds=90))
+def _peak_process_tree_rss(adapter: object, action) -> tuple[object, int]:
+    """Sample only the owned server tree while a request runs."""
+    stop, peak = threading.Event(), 0
+
+    def sample() -> None:
+        nonlocal peak
+        while not stop.is_set():
+            process = getattr(adapter, "process", None)
+            if process is not None and process.poll() is None:
+                try:
+                    root = psutil.Process(process.pid)
+                    peak = max(
+                        peak,
+                        root.memory_info().rss
+                        + sum(child.memory_info().rss for child in root.children(recursive=True)),
+                    )
+                except (psutil.Error, OSError):
+                    pass
+            stop.wait(0.02)
+
+    worker = threading.Thread(target=sample, daemon=True)
+    worker.start()
+    try:
+        return action(), peak
+    finally:
+        stop.set()
+        worker.join(timeout=1)
+
+
+def _stream_sample(adapter, runtime_id: str, block: int) -> dict[str, object]:
+    request = GenerationRequest(BENCHMARK_PROMPT, max_tokens=BENCHMARK_TOKENS, timeout_seconds=120)
+    result, peak_rss = _peak_process_tree_rss(
+        adapter, lambda: adapter.generate_stream_measured(request)
     )
-    if not events or events[-1].event_type.value != "terminal":
-        raise RuntimeError(f"{runtime_id} failed streaming contract")
-    samples: list[dict[str, object]] = []
-    for block in blocks:
-        started = time.perf_counter()
-        result = adapter.generate(GenerationRequest(PROMPT, max_tokens=8, timeout_seconds=90))
-        samples.append(
-            {
-                "runtime_id": runtime_id,
-                "block": block,
-                "elapsed_seconds": time.perf_counter() - started,
-                "adapter_elapsed_seconds": result.elapsed_seconds,
-                "ttft_seconds": result.elapsed_seconds if result.generated_tokens else None,
-                "tokens_per_second": result.tokens_per_second,
-                "prefill_tokens_per_second": result.prompt_tokens_per_second,
-                "generated_tokens": result.generated_tokens,
-                "output": result.text,
-                "quality_exact_ok": result.text.strip().lower() == "ok",
-            }
-        )
-    adapter.unload()
-    if adapter.metadata().loaded_model is not None:
-        raise RuntimeError(f"{runtime_id} failed process/model cleanup")
+    ttft, tokens = result.first_content_seconds, result.generated_tokens
+    decode_seconds = result.elapsed_seconds - ttft if ttft is not None else None
+    tpot = (
+        decode_seconds / (tokens - 1)
+        if decode_seconds is not None and tokens is not None and tokens > 1 and decode_seconds > 0
+        else None
+    )
+    decode_tps = 1 / tpot if tpot else None
     return {
         "runtime_id": runtime_id,
-        "metadata": metadata.__dict__,
-        "initial_output": first.text,
-        "stream_event_count": len(events),
+        "block": block,
+        "prompt_sha256": hashlib.sha256(BENCHMARK_PROMPT.encode()).hexdigest(),
+        "generated_tokens": tokens,
+        "prompt_tokens": result.prompt_tokens,
+        "ttft_seconds": ttft,
+        "tpot_seconds": tpot,
+        "prefill_tokens_per_second": result.prompt_tokens_per_second,
+        "decode_tokens_per_second": decode_tps,
+        "reported_decode_tokens_per_second": result.tokens_per_second,
+        "end_to_end_seconds": result.elapsed_seconds,
+        "peak_process_tree_rss_bytes": peak_rss,
+        "output_nonempty": bool(result.text.strip()),
+        "finite_metrics": all(
+            value is None or (isinstance(value, (float, int)) and math.isfinite(value))
+            for value in (
+                ttft,
+                tpot,
+                result.prompt_tokens_per_second,
+                decode_tps,
+                result.elapsed_seconds,
+            )
+        ),
+    }
+
+
+def _real_contract(adapter, model: LocalModel) -> dict[str, object]:
+    """Run the shared real-adapter contract plus timeout and cleanup checks."""
+    # The checkout deliberately need not make ``tests`` an importable package.
+    # Load the shared contract file by its known repository path instead.
+    import importlib.util
+
+    path = Path(__file__).parents[1] / "tests" / "runtime_contract.py"
+    spec = importlib.util.spec_from_file_location("phase7_shared_runtime_contract", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("shared RuntimeAdapter contract is unavailable")
+    contract = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(contract)
+    contract.assert_runtime_contract(adapter, model)
+    adapter.load(model)
+    measured = adapter.generate_stream_measured(
+        GenerationRequest(EXACT_PROMPT, max_tokens=8, timeout_seconds=90)
+    )
+    if measured.text.strip().lower() != "ok" or measured.first_content_seconds is None:
+        raise RuntimeError("exact-answer streaming quality/TTFT contract failed")
+    cancellation_result: dict[str, str] = {}
+
+    def cancel_stream() -> None:
+        try:
+            list(
+                adapter.stream_events(
+                    GenerationRequest(BENCHMARK_PROMPT, max_tokens=256, timeout_seconds=120)
+                )
+            )
+            cancellation_result["result"] = "completed_before_cancel"
+        except GenerationCancelledError:
+            cancellation_result["result"] = "cancelled"
+        except Exception as error:
+            cancellation_result["result"] = type(error).__name__
+
+    cancellation_thread = threading.Thread(target=cancel_stream, daemon=True)
+    cancellation_thread.start()
+    deadline = time.monotonic() + 5
+    while (
+        time.monotonic() < deadline
+        and getattr(adapter.lifecycle.state, "value", "") != "generating"
+    ):
+        time.sleep(0.02)
+    if not adapter.cancel():
+        raise RuntimeError("runtime did not enter a cancellable generation state")
+    cancellation_thread.join(timeout=10)
+    if cancellation_thread.is_alive() or cancellation_result.get("result") != "cancelled":
+        raise RuntimeError("runtime cancellation did not complete with owned-process cleanup")
+    adapter.load(model)
+    timeout_verified = False
+    try:
+        adapter.generate(GenerationRequest(EXACT_PROMPT, max_tokens=8, timeout_seconds=0.000001))
+    except InferenceTimeoutError:
+        timeout_verified = True
+    if not timeout_verified:
+        raise RuntimeError("runtime did not enforce an extremely short request timeout")
+    adapter.unload()
+    if adapter.metadata().loaded_model is not None:
+        raise RuntimeError("runtime cleanup left a model loaded")
+    return {
         "contract_result": "passed",
-    }, samples
+        "exact_answer_quality": "passed",
+        "streaming_ttft_observed": measured.first_content_seconds,
+        "cancellation_verified": True,
+        "timeout_verified": timeout_verified,
+        "cleanup_verified": True,
+    }
+
+
+def _descriptor(runtime_id: str, binary: Path) -> RuntimeDescriptor:
+    digest = sha256(binary)
+    return RuntimeDescriptor(
+        runtime_id=runtime_id,
+        display_name=runtime_id,
+        executable=binary,
+        verification=RuntimeVerification.VERIFIED,
+        version="runner-build",
+        build_identity=digest,
+        supported_platforms=("linux",),
+        supported_architectures=("x86_64",),
+        supported_formats=("gguf",),
+        supported_quantizations=("Q4_K_M",),
+        supported_backends=("cpu",),
+        limitations=(),
+    )
+
+
+def _mean_ci(values: list[float]) -> tuple[float, list[float]]:
+    mean = statistics.fmean(values)
+    margin = 1.96 * statistics.stdev(values) / len(values) ** 0.5 if len(values) > 1 else 0.0
+    return mean, [max(0.0, mean - margin), mean + margin]
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--artifact-dir", type=Path, required=True)
+    parser.add_argument("--work-dir", type=Path, required=True)
     args = parser.parse_args()
-    artifact_dir = args.artifact_dir
+    artifact_dir, work = args.artifact_dir, args.work_dir
     ready, environment = preflight(artifact_dir)
     write(artifact_dir / "environment.json", environment)
     if not ready:
         write(artifact_dir / "final-status.json", {"status": "BLOCKED", "reason": "preflight"})
         return 0
-    work = artifact_dir / "work"
     work.mkdir(parents=True, exist_ok=True)
+    adapters = []
     try:
         llama = clone_and_build(
             "https://github.com/ggml-org/llama.cpp.git", LLAMA_REVISION, work, "llama"
@@ -177,28 +322,25 @@ def main() -> int:
         ik = clone_and_build(
             "https://github.com/ikawrakow/ik_llama.cpp.git", IK_REVISION, work, "ik"
         )
+        builds = {
+            "llama.cpp": {
+                "revision": LLAMA_REVISION,
+                "license": "MIT",
+                "binary_sha256": sha256(llama),
+            },
+            "ik_llama.cpp": {
+                "revision": IK_REVISION,
+                "license": "MIT",
+                "binary_sha256": sha256(ik),
+            },
+        }
         write(
             artifact_dir / "runtime-builds.json",
             {
                 "compiler": command("c++", "--version").splitlines()[0],
                 "cmake": command("cmake", "--version").splitlines()[0],
                 "build_jobs": 1,
-                "runtimes": [
-                    {
-                        "id": "llama.cpp",
-                        "revision": LLAMA_REVISION,
-                        "license": "MIT",
-                        "binary": str(llama),
-                        "sha256": sha256(llama),
-                    },
-                    {
-                        "id": "ik_llama.cpp",
-                        "revision": IK_REVISION,
-                        "license": "MIT",
-                        "binary": str(ik),
-                        "sha256": sha256(ik),
-                    },
-                ],
+                "runtimes": builds,
             },
         )
         from huggingface_hub import hf_hub_download
@@ -210,84 +352,151 @@ def main() -> int:
         )
         if model_path.stat().st_size != MODEL_SIZE or sha256(model_path) != MODEL_SHA256:
             raise RuntimeError("downloaded model size or SHA-256 did not match reviewed provenance")
-        model = LocalModel(
-            model_id="phase7-qwen", path=model_path, quantization="Q4_K_M", file_sha256=MODEL_SHA256
-        )
-        order = ["llama.cpp", "ik_llama.cpp"] * 8
-        random.Random(3407).shuffle(order)
+        model = LocalModel("phase7-qwen", model_path, "Q4_K_M", file_sha256=MODEL_SHA256)
         binaries = {"llama.cpp": llama, "ik_llama.cpp": ik}
         hardware_fingerprint = hashlib.sha256(
-            json.dumps(environment, sort_keys=True).encode("utf-8")
+            json.dumps(environment, sort_keys=True).encode()
         ).hexdigest()
         workload = workload_fingerprint(
-            prompt=PROMPT,
-            max_tokens=8,
+            prompt=BENCHMARK_PROMPT,
+            max_tokens=BENCHMARK_TOKENS,
             temperature=0.0,
             seed=3407,
-            context_length=2048,
-            threads=1,
-            stream=False,
+            context_length=CONTEXT_LENGTH,
+            threads=THREADS,
+            stream=True,
         )
         configuration = hashlib.sha256(
-            b"cpu:threads=1:context=2048:temperature=0.0:seed=3407"
+            b"cpu:threads=1:context=2048:temperature=0.0:seed=3407:stream=true"
         ).hexdigest()
-        resource_budget = hashlib.sha256(b"runner:one-model-resident:build-jobs=1").hexdigest()
-        contracts, raw = {}, []
-        for runtime_id in ("llama.cpp", "ik_llama.cpp"):
-            contracts[runtime_id], samples = contract_and_benchmark(
-                runtime_id,
-                binaries[runtime_id],
-                model,
-                [item for item in order if item == runtime_id],
-            )
-            raw.extend(samples)
-        write(artifact_dir / "contract-results.json", contracts)
-        (artifact_dir / "raw-benchmark.jsonl").write_text(
-            "".join(json.dumps(item) + "\n" for item in raw)
+        resource_budget = hashlib.sha256(
+            b"runner:one-model-resident:build-jobs=1:temp-swap=2GiB"
+        ).hexdigest()
+        paired_id = f"{PROTOCOL}:{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}"
+        write(
+            artifact_dir / "protocol.json",
+            {
+                "identity": PROTOCOL,
+                "paired_experiment_id": paired_id,
+                "blocks_per_runtime": BLOCKS_PER_RUNTIME,
+                "random_seed": 3407,
+                "threads": THREADS,
+                "context_length": CONTEXT_LENGTH,
+                "generation_tokens": BENCHMARK_TOKENS,
+                "model_sha256": MODEL_SHA256,
+                "same_model_bytes": True,
+                "one_model_resident": True,
+            },
         )
-        analysis = {}
-        evidence = []
-        paired_experiment_id = f"{PROTOCOL}:{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}"
+        contracts: dict[str, object] = {}
         for runtime_id, binary in binaries.items():
-            values = [
-                float(item["elapsed_seconds"]) for item in raw if item["runtime_id"] == runtime_id
-            ]
-            mean = statistics.fmean(values)
-            margin = (
-                1.96 * statistics.stdev(values) / len(values) ** 0.5 if len(values) > 1 else 0.0
+            adapter = create_runtime_adapter(
+                runtime_id, binary, threads=THREADS, context_length=CONTEXT_LENGTH
             )
-            quality = all(
-                bool(item["quality_exact_ok"]) for item in raw if item["runtime_id"] == runtime_id
+            adapters.append(adapter)
+            contracts[runtime_id] = _real_contract(adapter, model)
+        write(artifact_dir / "contract-results.json", contracts)
+        order = [
+            item
+            for pair in zip(
+                ["llama.cpp"] * BLOCKS_PER_RUNTIME,
+                ["ik_llama.cpp"] * BLOCKS_PER_RUNTIME,
+                strict=True,
             )
+            for item in pair
+        ]
+        random.Random(3407).shuffle(order)
+        raw: list[dict[str, object]] = []
+        for sequence, runtime_id in enumerate(order):
+            adapter = create_runtime_adapter(
+                runtime_id, binaries[runtime_id], threads=THREADS, context_length=CONTEXT_LENGTH
+            )
+            adapters.append(adapter)
+            try:
+                adapter.load(model)
+                sample = _stream_sample(adapter, runtime_id, sequence)
+                sample["sequence"] = sequence
+                raw.append(sample)
+            finally:
+                adapter.unload()
+        if any(not item["output_nonempty"] or not item["finite_metrics"] for item in raw):
+            raise RuntimeError("benchmark quality or metric validity check failed")
+        (artifact_dir / "raw-benchmark.jsonl").write_text(
+            "".join(json.dumps(item, sort_keys=True) + "\n" for item in raw)
+        )
+        analysis: dict[str, object] = {}
+        evidence_store = ComparativeEvidenceStore(artifact_dir / "comparative-evidence.json")
+        descriptors = tuple(
+            _descriptor(runtime_id, binary) for runtime_id, binary in binaries.items()
+        )
+        for runtime_id, binary in binaries.items():
+            samples = [item for item in raw if item["runtime_id"] == runtime_id]
+            values = [float(item["end_to_end_seconds"]) for item in samples]
+            mean, interval = _mean_ci(values)
             analysis[runtime_id] = {
-                "samples": len(values),
+                "samples": len(samples),
                 "mean_end_to_end_seconds": mean,
-                "ci95_seconds": [max(0.0, mean - margin), mean + margin],
-                "quality_exact_ok": quality,
+                "end_to_end_latency_ci95_seconds": interval,
+                "mean_ttft_seconds": statistics.fmean(
+                    float(item["ttft_seconds"])
+                    for item in samples
+                    if item["ttft_seconds"] is not None
+                ),
+                "mean_tpot_seconds": statistics.fmean(
+                    float(item["tpot_seconds"])
+                    for item in samples
+                    if item["tpot_seconds"] is not None
+                ),
+                "peak_process_tree_rss_bytes": max(
+                    int(item["peak_process_tree_rss_bytes"]) for item in samples
+                ),
+                "quality_passed": True,
+                "reliability_passed": True,
             }
-            evidence.append(
-                {
-                    "runtime_id": runtime_id,
-                    "runtime_build_identity": sha256(binary),
-                    "model_sha256": MODEL_SHA256,
-                    "hardware_fingerprint": hardware_fingerprint,
-                    "workload_fingerprint": workload,
-                    "paired_experiment_id": paired_experiment_id,
-                    "protocol_identity": PROTOCOL,
-                    "configuration_fingerprint": configuration,
-                    "resource_budget_fingerprint": resource_budget,
-                    "artifact_sha256": MODEL_SHA256,
-                    "observed_at_utc": datetime.now(UTC).isoformat(),
-                    "sample_count": len(values),
-                    "quality_passed": quality,
-                    "reliability_passed": True,
-                    "validation_status": "validated",
-                    "end_to_end_latency_ci_seconds": analysis[runtime_id]["ci95_seconds"],
-                    "provenance": "Phase 7B isolated GitHub Actions runner",
-                }
+            evidence_store.register(
+                RuntimeMeasurement(
+                    runtime_id=runtime_id,
+                    runtime_build_identity=sha256(binary),
+                    model_sha256=MODEL_SHA256,
+                    hardware_fingerprint=hardware_fingerprint,
+                    workload_fingerprint=workload,
+                    paired_experiment_id=paired_id,
+                    protocol_identity=PROTOCOL,
+                    configuration_fingerprint=configuration,
+                    resource_budget_fingerprint=resource_budget,
+                    artifact_sha256=MODEL_SHA256,
+                    observed_at_utc=datetime.now(UTC).isoformat(),
+                    sample_count=len(samples),
+                    quality_passed=True,
+                    reliability_passed=True,
+                    validation_status="validated",
+                    end_to_end_latency_ci_seconds=tuple(interval),
+                    provenance="isolated GitHub-hosted runner randomized paired experiment",
+                )
             )
         write(artifact_dir / "statistical-analysis.json", analysis)
-        write(artifact_dir / "comparative-evidence.json", {"comparisons": evidence})
+        selector = RuntimeSelector(
+            descriptors, RuntimeSelectionStore(artifact_dir / "selection.json"), evidence_store
+        )
+        selected = selector.select(
+            model, hardware_fingerprint=hardware_fingerprint, workload_fingerprint=workload
+        )
+        fallback = selector.select(
+            model,
+            hardware_fingerprint=hardware_fingerprint,
+            workload_fingerprint="unmeasured-workload",
+        )
+        write(
+            artifact_dir / "selection-trace.json",
+            {
+                "workload_fingerprint": workload,
+                "selected_runtime": selected.runtime_id,
+                "selection_basis": selected.selection_basis,
+                "fallback_runtime": fallback.runtime_id,
+                "fallback_basis": fallback.selection_basis,
+                "fallback_excluded": fallback.excluded,
+            },
+        )
         write(
             artifact_dir / "contract-evidence.json",
             {
@@ -297,7 +506,7 @@ def main() -> int:
                         "binary_sha256": sha256(binary),
                         "adapter_identity": f"adaptive_local.runtimes.{runtime_id}.adapter.v1",
                         "hardware_fingerprint": hardware_fingerprint,
-                        "contract_protocol": "phase7b-runtime-contract-v1",
+                        "contract_protocol": CONTRACT_PROTOCOL,
                         "result": "passed",
                         "executed_at_utc": datetime.now(UTC).isoformat(),
                         "artifact_path": "contract-results.json",
@@ -307,12 +516,8 @@ def main() -> int:
             },
         )
         write(
-            artifact_dir / "selection-trace.json",
-            {
-                "workload_fingerprint": workload,
-                "hardware_fingerprint": hardware_fingerprint,
-                "status": "comparative evidence recorded; selection requires non-overlapping CIs",
-            },
+            artifact_dir / "quality-results.json",
+            {"exact_answer": "passed", "benchmark_output_nonempty": "passed"},
         )
         write(
             artifact_dir / "final-status.json",
@@ -323,6 +528,13 @@ def main() -> int:
             artifact_dir / "final-status.json",
             {"status": "BLOCKED", "reason": type(error).__name__, "detail": str(error)[-1000:]},
         )
+    finally:
+        for adapter in reversed(adapters):
+            try:
+                adapter.unload()
+            except Exception:
+                pass
+        shutil.rmtree(work, ignore_errors=True)
     return 0
 
 

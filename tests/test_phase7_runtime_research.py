@@ -25,9 +25,50 @@ def test_preflight_creates_a_missing_artifact_directory_before_disk_check(
     )
     monkeypatch.setattr(research.psutil, "swap_memory", lambda: SimpleNamespace(free=2 * gib))
     monkeypatch.setattr(research.shutil, "disk_usage", lambda path: SimpleNamespace(free=9 * gib))
+    monkeypatch.setenv("RUNNER_ENVIRONMENT", "github-hosted")
+    monkeypatch.setenv("PHASE7B_SWAP_PROVISIONED", "true")
 
     ready, details = research.preflight(artifact_dir)
 
     assert artifact_dir.is_dir()
     assert ready is True
     assert details["status"] == "ready"
+
+
+def test_preflight_rejects_a_non_hosted_machine_even_when_resources_are_sufficient(
+    monkeypatch, tmp_path: Path
+) -> None:
+    research = _research_module()
+    gib = 1024**3
+    monkeypatch.setattr(
+        research.psutil, "virtual_memory", lambda: SimpleNamespace(available=5 * gib)
+    )
+    monkeypatch.setattr(research.psutil, "swap_memory", lambda: SimpleNamespace(free=2 * gib))
+    monkeypatch.setattr(research.shutil, "disk_usage", lambda path: SimpleNamespace(free=9 * gib))
+    monkeypatch.delenv("RUNNER_ENVIRONMENT", raising=False)
+
+    ready, details = research.preflight(tmp_path / "artifacts")
+
+    assert ready is False
+    assert details["status"] == "blocked"
+    assert details["github_hosted_runner"] is False
+
+
+def test_frozen_protocol_uses_interleaved_randomized_blocks_and_meaningful_generation() -> None:
+    research = _research_module()
+
+    order = [
+        item
+        for pair in zip(
+            ["llama.cpp"] * research.BLOCKS_PER_RUNTIME,
+            ["ik_llama.cpp"] * research.BLOCKS_PER_RUNTIME,
+            strict=True,
+        )
+        for item in pair
+    ]
+    research.random.Random(3407).shuffle(order)
+
+    assert research.PROTOCOL.endswith("v2")
+    assert research.BENCHMARK_TOKENS >= 64
+    assert order != sorted(order)
+    assert {"llama.cpp", "ik_llama.cpp"} == set(order)

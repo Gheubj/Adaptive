@@ -57,11 +57,11 @@ compatibility facts and limitations; automatic selection only accepts a locally 
 and compatible GGUF model; and last-known-good evidence is keyed to model hash, hardware fingerprint
 and runtime build identity. The current host has one verified llama.cpp runtime only. No ik_llama.cpp
 or other independently verified runtime is installed, and available memory/swap headroom is not safe
-for the frozen paired measurement protocol. Therefore the Phase 7 multi-runtime gate is **blocked**;
-mocked contract tests and selection tests are not presented as real multi-runtime validation. The
-manual GitHub Actions research workflow was attempted twice but stopped before any build, model
-download or inference because its artifact directory was measured before it existed. A one-line local
-fix is recorded in `99f776d`; real validation is deferred rather than repeatedly rerunning a known
-broken workflow. The focused repair was then run on GitHub Actions and correctly blocked before
-build/download/inference because the hosted runner had zero usable swap while the frozen protocol
-requires at least 1 GiB. Phase 7 remains blocked; this is not an accepted performance result.
+for the frozen paired measurement protocol. Mocked contract tests and selection tests are not
+presented as real multi-runtime validation. The manual GitHub Actions research workflow initially
+stopped because its artifact directory was measured before it existed; `99f776d` fixes that defect.
+The first repaired run then correctly blocked before build/download/inference because the hosted
+runner had zero usable swap while the frozen protocol requires at least 1 GiB. PR #8 now keeps the
+repair and adds an authorized, runner-local temporary 2 GiB swap setup with teardown, plus a frozen
+randomized paired protocol. Phase 7 real validation is **pending** that isolated execution; no
+performance result is claimed yet.
