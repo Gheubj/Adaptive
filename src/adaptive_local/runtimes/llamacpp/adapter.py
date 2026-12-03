@@ -72,6 +72,7 @@ class LlamaCppAdapter(RuntimeAdapter):
         mmap: bool | None = None,
         numa: str | None = None,
         load_timeout_seconds: float = 60,
+        runtime_id: str = "llama.cpp",
     ):
         self.executable = executable
         self.threads = threads
@@ -83,6 +84,7 @@ class LlamaCppAdapter(RuntimeAdapter):
         self.mmap = mmap
         self.numa = numa
         self.load_timeout_seconds = load_timeout_seconds
+        self.runtime_id = runtime_id
         self.process: subprocess.Popen[str] | None = None
         self.model: LocalModel | None = None
         self.port: int | None = None
@@ -122,8 +124,8 @@ class LlamaCppAdapter(RuntimeAdapter):
 
     def validate_configuration(self, config: RuntimeConfig) -> ValidatedRuntimeConfig:
         unsupported = []
-        if config.runtime_id != "llama.cpp":
-            raise InvalidRuntimeConfigurationError("runtime_id must be llama.cpp")
+        if config.runtime_id != self.runtime_id:
+            raise InvalidRuntimeConfigurationError(f"runtime_id must be {self.runtime_id}")
         if config.backend != "cpu":
             unsupported.append("backend")
         if config.gpu_layers:
@@ -593,7 +595,7 @@ class LlamaCppAdapter(RuntimeAdapter):
             except (OSError, subprocess.SubprocessError):
                 version = None
         return RuntimeMetadata(
-            runtime_id="llama.cpp",
+            runtime_id=self.runtime_id,
             version=version,
             executable=str(self.executable),
             capabilities=("gguf", "text-generation", "streaming", "cancellation", "timeout"),

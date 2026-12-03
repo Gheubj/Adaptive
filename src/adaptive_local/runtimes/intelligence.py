@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import math
@@ -16,17 +15,24 @@ from pathlib import Path
 from adaptive_local.models import LocalModel
 from adaptive_local.runtimes.errors import RuntimeNotFoundError
 
+try:  # Windows does not provide fcntl; the in-process lock remains available there.
+    import fcntl
+except ImportError:  # pragma: no cover - exercised on Windows runners.
+    fcntl = None  # type: ignore[assignment]
+
 
 @contextmanager
 def _process_lock(path: Path):
     """Serialize read-modify-write persistence across local processes."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+") as stream:
-        fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+        if fcntl is not None:
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+            if fcntl is not None:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
 def workload_fingerprint(
@@ -57,6 +63,45 @@ class RuntimeVerification(StrEnum):
     DETECTED = "detected"
     UNKNOWN = "unknown"
     UNSUPPORTED = "unsupported"
+
+
+@dataclass(frozen=True)
+class RuntimeContractEvidence:
+    """Structured evidence from a real shared RuntimeAdapter contract run.
+
+    It deliberately binds verification to a binary and host.  A path, a checksum, or
+    a narrative report by itself is discovery information, never verification.
+    """
+
+    runtime_id: str
+    binary_sha256: str
+    adapter_identity: str
+    hardware_fingerprint: str
+    contract_protocol: str
+    result: str
+    executed_at_utc: str
+    artifact_path: str
+
+    def validates(
+        self, runtime_id: str, binary_sha256: str, hardware_fingerprint: str | None = None
+    ) -> bool:
+        try:
+            executed = datetime.fromisoformat(self.executed_at_utc.replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return False
+        return (
+            self.runtime_id == runtime_id
+            and self.binary_sha256 == binary_sha256
+            and (hardware_fingerprint is None or self.hardware_fingerprint == hardware_fingerprint)
+            and self.result == "passed"
+            and bool(self.adapter_identity.strip())
+            and bool(self.hardware_fingerprint.strip())
+            and bool(self.contract_protocol.strip())
+            and bool(self.artifact_path.strip())
+            and executed.tzinfo is not None
+            and datetime.now(UTC) >= executed
+            and datetime.now(UTC) - executed <= timedelta(days=30)
+        )
 
 
 @dataclass(frozen=True)
@@ -203,10 +248,24 @@ class ComparativeEvidenceStore:
             return ()
         try:
             payload = json.loads(self.path.read_text())
-            return tuple(
-                RuntimeMeasurement(**item) for item in payload.get("comparisons", {}).get(key, ())
-            )
-        except (OSError, json.JSONDecodeError, TypeError):
+            if not isinstance(payload, dict):
+                return ()
+            comparisons = payload.get("comparisons")
+            if not isinstance(comparisons, dict):
+                return ()
+            values = comparisons.get(key, ())
+            if not isinstance(values, list):
+                return ()
+            measurements = []
+            for item in values:
+                if not isinstance(item, dict):
+                    continue
+                try:
+                    measurements.append(RuntimeMeasurement(**item))
+                except TypeError:
+                    continue
+            return tuple(measurements)
+        except (OSError, json.JSONDecodeError, TypeError, AttributeError):
             return ()
 
     def register(self, measurement: RuntimeMeasurement) -> None:
@@ -481,18 +540,17 @@ def executable_descriptor(
     executable: Path,
     *,
     artifact_id: str | None = None,
-    contract_evidence: str | None = None,
+    contract_evidence: RuntimeContractEvidence | None = None,
 ) -> RuntimeDescriptor:
     """Describe an executable; only recorded contract evidence can verify it."""
     with executable.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    verified = contract_evidence is not None and contract_evidence.validates(runtime_id, digest)
     return RuntimeDescriptor(
         runtime_id=runtime_id,
         display_name=runtime_id,
         executable=executable,
-        verification=(
-            RuntimeVerification.VERIFIED if contract_evidence else RuntimeVerification.DETECTED
-        ),
+        verification=(RuntimeVerification.VERIFIED if verified else RuntimeVerification.DETECTED),
         version=None,
         build_identity=f"{artifact_id or 'explicit'}:{digest}",
         supported_platforms=("linux",),
@@ -501,9 +559,20 @@ def executable_descriptor(
         supported_backends=("cpu",),
         limitations=(
             "Verification requires recorded successful real-adapter contract evidence."
-            if not contract_evidence
-            else contract_evidence
+            if not verified
+            else _contract_limitations(contract_evidence)
         ),
+    )
+
+
+def _contract_limitations(evidence: RuntimeContractEvidence) -> str:
+    return "; ".join(
+        (
+            f"Verified by shared adapter contract {evidence.contract_protocol}",
+            f"adapter={evidence.adapter_identity}",
+            f"hardware={evidence.hardware_fingerprint}",
+            f"artifact={evidence.artifact_path}.",
+        )
     )
 
 

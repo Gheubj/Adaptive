@@ -48,6 +48,7 @@ from adaptive_local.runtimes.errors import RuntimeManagementError
 from adaptive_local.runtimes.installer import RuntimeInstaller
 from adaptive_local.runtimes.intelligence import (
     ComparativeEvidenceStore,
+    RuntimeContractEvidence,
     RuntimeSelectionStore,
     RuntimeSelector,
     builtin_runtime_descriptors,
@@ -224,6 +225,13 @@ def _parser() -> argparse.ArgumentParser:
     )
     runtime_select.add_argument("--runtime", type=Path, help="explicit llama-server executable")
     runtime_select.add_argument("--cache", type=Path)
+    runtime_select.add_argument("--prompt", default="")
+    runtime_select.add_argument("--max-tokens", type=int, default=128)
+    runtime_select.add_argument("--temperature", type=float, default=0.7)
+    runtime_select.add_argument("--seed", type=int, default=3407)
+    runtime_select.add_argument("--context-length", type=int)
+    runtime_select.add_argument("--threads", type=int)
+    runtime_select.add_argument("--stream", action="store_true")
     runtime_select.add_argument("--json", action="store_true", dest="as_json")
     tune = commands.add_parser("tune", help="measure and validate a local inference profile")
     tune.add_argument("model")
@@ -264,18 +272,41 @@ def _catalog():
     return load_catalog(path)
 
 
-def _runtime_selector(runtime_path: Path, cache_root: Path) -> RuntimeSelector:
+def _contract_evidence(
+    cache_root: Path, runtime_id: str, binary_sha256: str, hardware_fingerprint: str
+) -> RuntimeContractEvidence | None:
+    """Load a runner-produced, structured contract record for one exact binary."""
+    try:
+        payload = json.loads((cache_root / "contract-evidence.json").read_text())
+        records = payload.get("contracts") if isinstance(payload, dict) else None
+        if not isinstance(records, list):
+            return None
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            evidence = RuntimeContractEvidence(**record)
+            if evidence.validates(runtime_id, binary_sha256, hardware_fingerprint):
+                return evidence
+    except (OSError, json.JSONDecodeError, TypeError):
+        return None
+    return None
+
+
+def _runtime_selector(
+    runtime_path: Path, cache_root: Path, *, hardware_fingerprint: str
+) -> RuntimeSelector:
     """Build an evidence-only selector around the already resolved llama runtime.
 
     Other roadmap runtimes remain visible as unknown or unsupported descriptors until a
     separately verified adapter and executable are available. This function never installs,
     downloads, or converts anything.
     """
+    binary_sha256 = _file_sha256(runtime_path)
     discovered = executable_descriptor(
         "llama.cpp",
         runtime_path,
-        contract_evidence=(
-            "Historical real llama.cpp contract evidence is recorded in Phase 3/6 reports."
+        contract_evidence=_contract_evidence(
+            cache_root, "llama.cpp", binary_sha256, hardware_fingerprint
         ),
     )
     descriptors = (discovered,) + tuple(
@@ -362,10 +393,23 @@ def _runtime_command(args: argparse.Namespace, config) -> int:
         model = _registry(config.registry_path).resolve(args.model)
         runtime_path = RuntimeManager(cache.root).resolve(args.runtime or config.runtime_path)
         profile = inspect_hardware(Path("."), runtime_path)
-        selected = _runtime_selector(runtime_path, cache.root).select(
+        context_length = args.context_length or getattr(config, "context_length", 2048)
+        threads = args.threads or getattr(config, "threads", 1)
+        selected = _runtime_selector(
+            runtime_path, cache.root, hardware_fingerprint=profile.fingerprint.digest
+        ).select(
             model,
             engine=args.engine,
             hardware_fingerprint=profile.fingerprint.digest,
+            workload_fingerprint=workload_fingerprint(
+                prompt=args.prompt,
+                max_tokens=args.max_tokens,
+                temperature=args.temperature,
+                seed=args.seed,
+                context_length=context_length,
+                threads=threads,
+                stream=args.stream,
+            ),
         )
         payload = {
             "runtime_id": selected.runtime_id,
@@ -725,7 +769,9 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
     requested_threads = args.threads or config.threads
     profile = None
     hardware = inspect_hardware(Path("."), runtime_path)
-    selector = _runtime_selector(runtime_path, args.runtime_cache)
+    selector = _runtime_selector(
+        runtime_path, args.runtime_cache, hardware_fingerprint=hardware.fingerprint.digest
+    )
     selection = selector.select(
         model,
         engine=getattr(args, "engine", "auto"),

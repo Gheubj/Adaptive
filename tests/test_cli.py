@@ -19,6 +19,12 @@ from adaptive_local.resources.schemas import (
 )
 from adaptive_local.runtimes.base import GenerationResult
 from adaptive_local.runtimes.errors import RuntimeNotFoundError
+from adaptive_local.runtimes.intelligence import (
+    RuntimeDescriptor,
+    RuntimeSelectionStore,
+    RuntimeSelector,
+    RuntimeVerification,
+)
 from adaptive_local.runtimes.schemas import MemoryEstimate
 
 
@@ -117,6 +123,26 @@ def test_runtime_select_reports_only_verified_engine_and_rejects_unknown(
         cli_main,
         "inspect_hardware",
         lambda *_args, **_kwargs: SimpleNamespace(fingerprint=SimpleNamespace(digest="host")),
+    )
+    monkeypatch.setattr(
+        cli_main,
+        "_runtime_selector",
+        lambda runtime, _cache, **_kwargs: RuntimeSelector(
+            (
+                RuntimeDescriptor(
+                    runtime_id="llama.cpp",
+                    display_name="llama.cpp",
+                    executable=runtime,
+                    verification=RuntimeVerification.VERIFIED,
+                    version="test",
+                    build_identity="test",
+                    supported_platforms=("linux",),
+                    supported_architectures=("x86_64",),
+                    supported_formats=("gguf",),
+                ),
+            ),
+            RuntimeSelectionStore(tmp_path / "selection.json"),
+        ),
     )
     auto = _parser().parse_args(
         ["runtime", "select", "model", "--cache", str(tmp_path / "cache"), "--json"]
@@ -256,6 +282,26 @@ def _configure_startup(monkeypatch, tmp_path, snapshot, *, available_hardware=2 
     monkeypatch.setattr(cli_main, "collect_snapshot", lambda: snapshot)
     monkeypatch.setattr(cli_main, "LlamaCppAdapter", _StartupAdapter)
     monkeypatch.setattr(cli_main, "ResourceMonitor", _NoopMonitor)
+    monkeypatch.setattr(
+        cli_main,
+        "_runtime_selector",
+        lambda runtime, _cache, **_kwargs: RuntimeSelector(
+            (
+                RuntimeDescriptor(
+                    runtime_id="llama.cpp",
+                    display_name="llama.cpp",
+                    executable=runtime,
+                    verification=RuntimeVerification.VERIFIED,
+                    version="test",
+                    build_identity="test",
+                    supported_platforms=("linux",),
+                    supported_architectures=("x86_64",),
+                    supported_formats=("gguf",),
+                ),
+            ),
+            RuntimeSelectionStore(tmp_path / "selection.json"),
+        ),
+    )
     _StartupAdapter.instances.clear()
     return model
 

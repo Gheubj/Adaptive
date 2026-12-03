@@ -4,6 +4,7 @@ from pathlib import Path
 
 from adaptive_local.runtimes.base import RuntimeAdapter
 from adaptive_local.runtimes.errors import RuntimeNotFoundError
+from adaptive_local.runtimes.ik_llamacpp import IkLlamaCppAdapter
 from adaptive_local.runtimes.llamacpp import LlamaCppAdapter
 
 
@@ -16,6 +17,8 @@ def create_runtime_adapter(runtime_id: str, executable: Path) -> RuntimeAdapter:
     """
     if runtime_id == "llama.cpp":
         return LlamaCppAdapter(executable)
+    if runtime_id == "ik_llama.cpp":
+        return IkLlamaCppAdapter(executable)
     raise RuntimeNotFoundError(
         f"runtime adapter {runtime_id!r} is not implemented and verified on this host"
     )

@@ -12,6 +12,7 @@ from adaptive_local.runtimes.intelligence import (
     ComparativeEvidenceStore,
     OptimizationPack,
     OptimizationPackRegistry,
+    RuntimeContractEvidence,
     RuntimeDescriptor,
     RuntimeMeasurement,
     RuntimeSelectionStore,
@@ -176,12 +177,13 @@ def test_optimization_pack_requires_validated_exact_provenance(tmp_path: Path) -
     assert registry.compatible("llama.cpp", "build-b", "a" * 64) == ()
 
 
-def test_factory_refuses_described_but_unimplemented_runtime(tmp_path: Path) -> None:
+def test_factory_exposes_the_implemented_ik_adapter(tmp_path: Path) -> None:
     executable = tmp_path / "runtime"
     executable.write_text("runtime")
     executable.chmod(0o755)
-    with pytest.raises(RuntimeNotFoundError, match="not implemented"):
-        create_runtime_adapter("ik_llama.cpp", executable)
+    assert (
+        create_runtime_adapter("ik_llama.cpp", executable).metadata().runtime_id == "ik_llama.cpp"
+    )
 
 
 def test_auto_selection_uses_only_clear_validated_comparative_evidence(tmp_path: Path) -> None:
@@ -302,12 +304,37 @@ def test_executable_hash_is_detected_not_verified_without_contract_evidence(tmp_
         executable_descriptor("ik_llama.cpp", executable).verification
         == RuntimeVerification.DETECTED
     )
+    digest = executable_descriptor("ik_llama.cpp", executable).build_identity.split(":", 1)[1]
+    evidence = RuntimeContractEvidence(
+        runtime_id="ik_llama.cpp",
+        binary_sha256=digest,
+        adapter_identity="adaptive.ik_llamacpp.v1",
+        hardware_fingerprint="host-a",
+        contract_protocol="shared-contract-v1",
+        result="passed",
+        executed_at_utc=datetime.now(UTC).isoformat(),
+        artifact_path="contract-results.json",
+    )
     assert (
-        executable_descriptor(
-            "ik_llama.cpp", executable, contract_evidence="real contract run: protocol-1"
-        ).verification
+        executable_descriptor("ik_llama.cpp", executable, contract_evidence=evidence).verification
         == RuntimeVerification.VERIFIED
     )
+    assert (
+        executable_descriptor(
+            "ik_llama.cpp",
+            executable,
+            contract_evidence=evidence.__class__(**{**evidence.__dict__, "result": "failed"}),
+        ).verification
+        == RuntimeVerification.DETECTED
+    )
+
+
+def test_comparative_store_ignores_invalid_json_shapes_and_entries(tmp_path: Path) -> None:
+    store = ComparativeEvidenceStore(tmp_path / "evidence.json")
+    store.path.write_text('["not", "a", "mapping"]')
+    assert store.records("a" * 64, "host-a", "b" * 64) == ()
+    store.path.write_text('{"comparisons": {"bad": ["not-a-record", {"runtime_id": 4}]}}')
+    assert store.records("a" * 64, "host-a", "b" * 64) == ()
 
 
 def test_workload_fingerprint_changes_with_actual_inference_settings() -> None:
