@@ -62,6 +62,7 @@ def command(*args: str, cwd: Path | None = None) -> str:
 
 
 def preflight(root: Path) -> tuple[bool, dict[str, object]]:
+    root.mkdir(parents=True, exist_ok=True)
     memory = psutil.virtual_memory()
     swap = psutil.swap_memory()
     disk = shutil.disk_usage(root)
