@@ -19,8 +19,8 @@ until an adapter and verified local executable exist.
 
 After a fully completed request, the selected runtime may be recorded as last-known-good. The entry
 is considered only when the model SHA-256, hardware fingerprint, runtime ID and runtime build
-identity match. Failed, partially streamed or cancelled work is not recorded and is never silently
-replayed.
+identity match. It is a fallback only: valid comparative evidence has priority. Failed, partially
+streamed or cancelled work is not recorded and is never silently replayed.
 
 When a second runtime is verified, the benchmark engine must run the frozen paired protocol before
 `auto` can use comparative performance evidence. That protocol uses the same GGUF bytes, prompt and
@@ -28,8 +28,11 @@ chat template, context length, thread budget, generation settings and resource c
 randomized independent blocks and reported uncertainty. Quality and output correctness remain
 separate gates from timing. The selector accepts evidence only when both runtime records are
 validated, have at least eight samples, pass quality and reliability gates, match the exact model,
-hardware, workload and runtime-build identities, and the candidate's end-to-end latency CI is
-strictly below every alternative's lower bound. Overlap is deliberately inconclusive.
+hardware, workload, artifact, configuration, resource-budget and runtime-build identities, belong
+to the same paired experiment and protocol, contain fresh finite timestamps, and the candidate's
+end-to-end latency CI is strictly below every alternative's lower bound. Overlap is deliberately
+inconclusive. Prompt text is never persisted: its SHA-256 plus actual inference settings comprise
+the workload fingerprint.
 
 Runtime-specific optimization packs are optional local records. Adaptive accepts them only after
 they are marked `validated` and include provenance for the exact model SHA-256 and runtime build.

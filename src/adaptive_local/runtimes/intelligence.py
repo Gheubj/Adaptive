@@ -1,16 +1,55 @@
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
+import math
 import os
 import platform
 import threading
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 
 from adaptive_local.models import LocalModel
 from adaptive_local.runtimes.errors import RuntimeNotFoundError
+
+
+@contextmanager
+def _process_lock(path: Path):
+    """Serialize read-modify-write persistence across local processes."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+") as stream:
+        fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+
+
+def workload_fingerprint(
+    *,
+    prompt: str,
+    max_tokens: int,
+    temperature: float,
+    seed: int,
+    context_length: int,
+    threads: int,
+    stream: bool,
+) -> str:
+    """Hash actual inference settings without persisting the prompt text."""
+    payload = {
+        "context_length": context_length,
+        "max_tokens": max_tokens,
+        "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+        "seed": seed,
+        "stream": stream,
+        "temperature": temperature,
+        "threads": threads,
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
 
 
 class RuntimeVerification(StrEnum):
@@ -92,6 +131,12 @@ class RuntimeMeasurement:
     model_sha256: str
     hardware_fingerprint: str
     workload_fingerprint: str
+    paired_experiment_id: str
+    protocol_identity: str
+    configuration_fingerprint: str
+    resource_budget_fingerprint: str
+    artifact_sha256: str
+    observed_at_utc: str
     sample_count: int
     quality_passed: bool
     reliability_passed: bool
@@ -100,13 +145,33 @@ class RuntimeMeasurement:
     provenance: str
 
     def eligible(self) -> bool:
-        low, high = self.end_to_end_latency_ci_seconds
+        try:
+            low, high = self.end_to_end_latency_ci_seconds
+            observed_at = datetime.fromisoformat(self.observed_at_utc.replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return False
         return (
             self.validation_status == "validated"
             and self.sample_count >= 8
             and self.quality_passed
             and self.reliability_passed
             and bool(self.provenance.strip())
+            and all(
+                len(value) == 64
+                for value in (
+                    self.model_sha256,
+                    self.workload_fingerprint,
+                    self.configuration_fingerprint,
+                    self.resource_budget_fingerprint,
+                    self.artifact_sha256,
+                )
+            )
+            and bool(self.paired_experiment_id.strip())
+            and bool(self.protocol_identity.strip())
+            and observed_at.tzinfo is not None
+            and datetime.now(UTC) - observed_at <= timedelta(days=30)
+            and datetime.now(UTC) >= observed_at
+            and all(math.isfinite(value) for value in (low, high))
             and 0 <= low <= high
         )
 
@@ -153,7 +218,7 @@ class ComparativeEvidenceStore:
             measurement.workload_fingerprint,
         )
         assert key is not None
-        with self._lock:
+        with self._lock, _process_lock(self.path.with_suffix(self.path.suffix + ".lock")):
             current: dict[str, object] = {"comparisons": {}}
             if self.path.is_file():
                 try:
@@ -219,7 +284,7 @@ class RuntimeSelectionStore:
         key = self._key(model_sha256, hardware_fingerprint)
         if key is None or descriptor.build_identity is None:
             return
-        with self._lock:
+        with self._lock, _process_lock(self.path.with_suffix(self.path.suffix + ".lock")):
             current: dict[str, object] = {"last_known_good": {}}
             if self.path.is_file():
                 try:
@@ -263,7 +328,7 @@ class OptimizationPackRegistry:
             raise ValueError("only validated optimization packs can be registered")
         if not pack.provenance.strip():
             raise ValueError("optimization packs require provenance")
-        with self._lock:
+        with self._lock, _process_lock(self.path.with_suffix(self.path.suffix + ".lock")):
             packs = {item.pack_id: item for item in self._load()}
             packs[pack.pack_id] = pack
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -331,14 +396,6 @@ class RuntimeSelector:
                 raise RuntimeNotFoundError(f"requested engine {engine!r} is not eligible: {reason}")
             return RuntimeSelection(engine, selected.executable, "explicit", excluded)
 
-        known_good = self.store.get(model.file_sha256, hardware_fingerprint)
-        if known_good:
-            runtime_id = known_good.get("runtime_id")
-            selected = eligible.get(runtime_id or "")
-            if selected and selected.build_identity == known_good.get("build_identity"):
-                return RuntimeSelection(
-                    selected.runtime_id, selected.executable, "last_known_good", excluded
-                )
         measured = self._measured_winner(
             eligible,
             model.file_sha256,
@@ -349,6 +406,14 @@ class RuntimeSelector:
             return RuntimeSelection(
                 measured.runtime_id, measured.executable, "measured_evidence", excluded
             )
+        known_good = self.store.get(model.file_sha256, hardware_fingerprint)
+        if known_good:
+            runtime_id = known_good.get("runtime_id")
+            selected = eligible.get(runtime_id or "")
+            if selected and selected.build_identity == known_good.get("build_identity"):
+                return RuntimeSelection(
+                    selected.runtime_id, selected.executable, "last_known_good", excluded
+                )
         selected = eligible.get("llama.cpp") or next(iter(eligible.values()), None)
         if selected is None or selected.executable is None:
             detail = "; ".join(f"{name}: {reason}" for name, reason in sorted(excluded.items()))
@@ -374,8 +439,22 @@ class RuntimeSelector:
             if item.eligible()
             and item.runtime_id in eligible
             and eligible[item.runtime_id].build_identity == item.runtime_build_identity
+            and item.artifact_sha256 == model_sha256
         }
         if len(evidence) < 2:
+            return None
+        paired_experiment_ids = {item.paired_experiment_id for item in evidence.values()}
+        protocol_ids = {item.protocol_identity for item in evidence.values()}
+        configuration_ids = {item.configuration_fingerprint for item in evidence.values()}
+        resource_budget_ids = {item.resource_budget_fingerprint for item in evidence.values()}
+        artifact_ids = {item.artifact_sha256 for item in evidence.values()}
+        if (
+            len(paired_experiment_ids) != 1
+            or len(protocol_ids) != 1
+            or len(configuration_ids) != 1
+            or len(resource_budget_ids) != 1
+            or len(artifact_ids) != 1
+        ):
             return None
         candidate = min(evidence.values(), key=lambda item: item.end_to_end_latency_ci_seconds[1])
         candidate_high = candidate.end_to_end_latency_ci_seconds[1]
@@ -398,22 +477,33 @@ class RuntimeSelector:
 
 
 def executable_descriptor(
-    runtime_id: str, executable: Path, *, artifact_id: str | None = None
+    runtime_id: str,
+    executable: Path,
+    *,
+    artifact_id: str | None = None,
+    contract_evidence: str | None = None,
 ) -> RuntimeDescriptor:
+    """Describe an executable; only recorded contract evidence can verify it."""
     with executable.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     return RuntimeDescriptor(
         runtime_id=runtime_id,
         display_name=runtime_id,
         executable=executable,
-        verification=RuntimeVerification.VERIFIED,
+        verification=(
+            RuntimeVerification.VERIFIED if contract_evidence else RuntimeVerification.DETECTED
+        ),
         version=None,
         build_identity=f"{artifact_id or 'explicit'}:{digest}",
         supported_platforms=("linux",),
         supported_architectures=("x86_64",),
         supported_formats=("gguf",),
         supported_backends=("cpu",),
-        limitations=("CPU/GGUF support is verified only through the llama.cpp adapter.",),
+        limitations=(
+            "Verification requires recorded successful real-adapter contract evidence."
+            if not contract_evidence
+            else contract_evidence
+        ),
     )
 
 

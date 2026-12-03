@@ -52,6 +52,7 @@ from adaptive_local.runtimes.intelligence import (
     RuntimeSelector,
     builtin_runtime_descriptors,
     executable_descriptor,
+    workload_fingerprint,
 )
 from adaptive_local.runtimes.llamacpp import LlamaCppAdapter
 from adaptive_local.runtimes.manager import RuntimeManager
@@ -270,7 +271,13 @@ def _runtime_selector(runtime_path: Path, cache_root: Path) -> RuntimeSelector:
     separately verified adapter and executable are available. This function never installs,
     downloads, or converts anything.
     """
-    discovered = executable_descriptor("llama.cpp", runtime_path)
+    discovered = executable_descriptor(
+        "llama.cpp",
+        runtime_path,
+        contract_evidence=(
+            "Historical real llama.cpp contract evidence is recorded in Phase 3/6 reports."
+        ),
+    )
     descriptors = (discovered,) + tuple(
         item for item in builtin_runtime_descriptors() if item.runtime_id != "llama.cpp"
     )
@@ -723,6 +730,15 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
         model,
         engine=getattr(args, "engine", "auto"),
         hardware_fingerprint=hardware.fingerprint.digest,
+        workload_fingerprint=workload_fingerprint(
+            prompt=args.prompt,
+            max_tokens=args.max_tokens,
+            temperature=args.temperature,
+            seed=args.seed,
+            context_length=requested_context,
+            threads=requested_threads,
+            stream=args.stream,
+        ),
     )
     runtime_path = selection.executable
     if _profile_application_allowed(args, config_source):

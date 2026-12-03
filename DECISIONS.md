@@ -160,3 +160,11 @@ in place.
 Rationale: availability, a binary hash, an individual fast run or a mean without uncertainty cannot
 justify a performance selection. This preserves the original Phase 7 evidence requirement while
 allowing the selector to consume actual validated evidence once it exists.
+
+## ADR-0022: runtime verification is contract evidence, not executable discovery
+
+Decision: discovering an executable and calculating its SHA-256 marks a runtime as `DETECTED`, not
+`VERIFIED`. Verification requires independently recorded successful real-adapter contract evidence.
+This protects automatic selection from treating a corrupt, incompatible or merely present binary as
+validated. Historical llama.cpp verification is explicitly identified as such; a future ik_llama.cpp
+build must complete its own real contract run before becoming eligible.

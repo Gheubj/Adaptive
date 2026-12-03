@@ -46,8 +46,9 @@ CPU AVX2-or-better as a fully functional backend. The reviewed immutable `main` 
 `24152da2357bbf849558d698f567f5c8616008e8`. No source, binary, dependency or installation script
 was downloaded or executed.
 
-Read-only host preflight on 2026-12-03 found 14 GiB RAM with about 1.4 GiB available, a 4 GiB swap
-space essentially fully used, about 30 GiB free disk, and active desktop/Codex/browser workloads.
+The fresh read-only host preflight on 2026-12-03 found 14 GiB RAM with about 1.6 GiB available, a
+4 GiB swap space fully used, about 30 GiB free disk, active desktop/Codex/browser workloads, and
+non-zero memory PSI (`some avg10=0.51`, `full avg10=0.32`).
 The CPU is an x86_64 AMD Ryzen 5 PRO 6650U with AVX2. Disk and CPU are sufficient for a future
 isolated build, but memory and swap headroom are not sufficient for safe runtime loading or paired
 measurements. Per the frozen safety rule, no build, runtime execution, model loading, contract run,
@@ -57,6 +58,14 @@ Phase 7B additionally implements an atomic comparative-evidence store. Automatic
 `measured_evidence` only after two exact-match records are validated, quality- and reliability-gated,
 include provenance, contain at least eight samples, and show a non-overlapping latency confidence
 interval. Synthetic tests verify this guard, but no synthetic record is persisted as host evidence.
+
+The Phase 7B review hardening adds a concrete workload fingerprint from the prompt digest and actual
+generation/context/thread/stream settings; LKG is now a fallback after comparative evidence rather
+than a selection lock. Each comparative record records a paired-experiment ID, protocol identity,
+configuration and resource-budget fingerprints, artifact hash and timestamp. Stale (over 30 days),
+malformed, non-finite or mismatched records are ignored. Local file persistence now uses an advisory
+process lock plus atomic replacement. An executable hash produces `DETECTED`; `VERIFIED` requires
+separate recorded successful real-adapter contract evidence.
 
 ## Gate matrix
 
@@ -73,7 +82,7 @@ interval. Synthetic tests verify this guard, but no synthetic record is persiste
 
 ## Local validation
 
-On 2026-12-03, the full local regression run completed with **171 passed, 1 skipped** and **81%**
+On 2026-12-03, the full local regression run completed with **174 passed, 1 skipped** and **81%**
 coverage on Python 3.12. Focused runtime/CLI/contract checks completed with **26 passed**. Ruff
 lint and formatting checks passed. A wheel and sdist for `adaptive-local 0.6.0a1` built successfully;
 the wheel installed into a fresh virtual environment with declared dependencies, reported
