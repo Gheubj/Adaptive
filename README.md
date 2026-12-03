@@ -2,6 +2,9 @@
 
 **Your models. Your hardware. Optimized.**
 
+[![PyPI](https://img.shields.io/pypi/v/adaptive-local.svg)](https://pypi.org/project/adaptive-local/)
+[![Python](https://img.shields.io/pypi/pyversions/adaptive-local.svg)](https://pypi.org/project/adaptive-local/)
+
 Adaptive is an open-source toolkit designed to simplify, benchmark, manage, and optimize local AI
 inference on consumer hardware. It is currently an **Alpha** project in active development.
 
@@ -37,10 +40,26 @@ Multiple inference engines, GPU acceleration, and multi-GPU execution remain roa
 - Experimental local resource observation, PSI provenance, admission/reservation accounting, and
   owned-process safety boundaries. It is not a validated performance optimizer.
 
-## Installation from source
+## Install from PyPI
 
 Python 3.11 or 3.12 is supported on the verified scope below. The public distribution name is
-`adaptive-local`; it is not published to PyPI.
+`adaptive-local`.
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install adaptive-local==0.5.0a1
+adaptive --version
+adaptive doctor
+adaptive hardware inspect
+```
+
+`adaptive doctor` reports whether a compatible local llama.cpp runtime and registered model are
+available. A fresh Python installation does not include llama.cpp or model weights; follow the
+runtime setup notes below before running inference.
+
+## Install from source
 
 ```bash
 git clone https://github.com/Gheubj/Adaptive.git
