@@ -2,7 +2,7 @@
 
 ## Status
 
-**SOFTWARE FOUNDATION IMPLEMENTED / REAL MULTI-RUNTIME VALIDATION PENDING.**
+**SOFTWARE FOUNDATION IMPLEMENTED / REAL MULTI-RUNTIME VALIDATION BLOCKED BY VERIFIED RUNNER LIMITATION.**
 
 Phase 7 is not complete and makes no claim that Adaptive has selected the fastest or highest-quality
 runtime. The release target is development version `0.6.0a1`; no tag, release, or publication was
@@ -61,6 +61,14 @@ by creating the directory at the start of preflight; it is intentionally held on
 fix branch and has not been pushed or merged. This is an infrastructure defect, not a hardware
 limitation or an experimental result.
 
+The fixed workflow ran on 2026-12-03 at [GitHub Actions run 47186165364](https://github.com/Gheubj/Adaptive/actions/runs/47186165364),
+for branch SHA `5dd1ac03f2ace1d7ddd4088bd06e2799e4e69848`. It completed safely and uploaded its
+environment artifact. The preflight correctly returned `BLOCKED`: Linux x86_64 runner, 4 CPUs,
+15,554,957,312 bytes available RAM and 94,388,133,888 bytes free disk met the frozen requirements,
+but `swap_free_bytes` was `0`, below the required 1,073,741,824 bytes. The script therefore did not
+clone or build either runtime, download the GGUF, load a model, issue inference, or create comparative
+measurements. This is a verified runner capability limitation, not evidence about either runtime.
+
 When the work resumes: merge that minimal fix, open **Actions** → **Phase 7B Runtime Research** →
 **Run workflow**, select `main`, and inspect `final-status.json` in the uploaded artifact. A green
 workflow means it completed safely, not that the experiment passed.
@@ -107,9 +115,9 @@ results to semantically similar prompts.
 | Runtime registry and compatibility facts | PASS (software) | `runtimes/intelligence.py`; compatibility matrix |
 | Common adapter contract | PASS (software) | `tests/runtime_contract.py`, `tests/test_runtime_contract.py` |
 | Fail-closed CLI engine selection | PASS (software) | `tests/test_runtime_intelligence.py`, `tests/test_cli.py` |
-| Two real runtimes contract-tested | DEFERRED | runner workflow stopped before preflight evidence; no artifact |
-| Paired real measurements | DEFERRED | no runtime was compiled or executed |
-| Quality-normalized selection evidence | DEFERRED | paired quality evidence does not exist |
+| Two real runtimes contract-tested | BLOCKED | runner has zero free swap; no build or runtime execution authorized |
+| Paired real measurements | BLOCKED | frozen 1 GiB swap precondition was not met |
+| Quality-normalized selection evidence | BLOCKED | no paired quality evidence exists |
 | LKG and validated optimization-pack safety | PASS (software) | `tests/test_runtime_intelligence.py` |
 | Comparative-evidence selection guard | PASS (software) | `tests/test_runtime_intelligence.py` |
 
@@ -122,14 +130,15 @@ the wheel installed into a fresh virtual environment with declared dependencies,
 `adaptive 0.6.0a1`, accepted `adaptive runtime --help`, and passed `pip check`. `twine check` was
 not run because Twine is not a declared development dependency in the isolated test environment.
 
-## Pending validation and conditions to resume
+## Verified limitation and conditions to resume
 
 Phase 7B software work can continue, but the original Phase 7 completion gate cannot be claimed
-until the real validation runs. Before that, push and merge `99f776d`, then use either a quiet
-local host with at least 4 GiB available RAM and usable swap or the isolated runner. Clone only the
-reviewed upstream revisions, record source and binary SHA-256 values, build with bounded parallelism,
-and validate both adapters against the frozen contract and paired protocol. Record failures as
-evidence; do not silently substitute a backend or declare mock results to be benchmark results.
+until the real validation runs. The preflight directory repair and regression test are in PR #8;
+after its merge, use a runner or local host with at least 4 GiB available RAM, at least 1 GiB usable
+swap, and 8 GiB free disk. Clone only the reviewed upstream revisions, record source and binary
+SHA-256 values, build with bounded parallelism, and validate both adapters against the frozen
+contract and paired protocol. Record failures as evidence; do not silently substitute a backend or
+declare mock results to be benchmark results.
 
 Phase 5R stays deferred under ADR-0019. AutoTune remains research-only and Resource Manager stays
 explicit opt-in.

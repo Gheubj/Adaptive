@@ -62,5 +62,6 @@ mocked contract tests and selection tests are not presented as real multi-runtim
 manual GitHub Actions research workflow was attempted twice but stopped before any build, model
 download or inference because its artifact directory was measured before it existed. A one-line local
 fix is recorded in `99f776d`; real validation is deferred rather than repeatedly rerunning a known
-broken workflow. The validation is pending the focused workflow fix; it is not an accepted
-performance result or a hardware limitation.
+broken workflow. The focused repair was then run on GitHub Actions and correctly blocked before
+build/download/inference because the hosted runner had zero usable swap while the frozen protocol
+requires at least 1 GiB. Phase 7 remains blocked; this is not an accepted performance result.
