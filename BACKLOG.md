@@ -38,3 +38,22 @@ Items here are not authorized Phase 0 work:
 - reassess workload-conditional tuning when Phase 15 adds workload-aware acceleration.
 
 These reassessments do not modify the roadmap or authorize any future phase.
+
+## Phase 5R — Resource Management Experimental Validation
+
+This deferred research milestone is mandatory before Adaptive can claim validated Resource Manager
+performance or promote unverified OS controls to production defaults. It preserves, rather than
+changes, the original Phase 5 experimental gate.
+
+- provide a runnable production A/B/C benchmark harness which applies controls only to a verified
+  Adaptive-owned runtime, reads back effective state, and verifies restoration;
+- use a dedicated delegated cgroup-v2 environment with exclusive ownership, no foreign members or
+  populated descendants, and verified `cpu`, `memory`, and `io` controls;
+- validate real kernel control application and rollback without changing unrelated processes;
+- run the frozen randomized independent-block protocol with identical model, prompts, generation
+  settings, workloads, and resource budgets across default/static, fixed-cgroup, and adaptive arms;
+- require Desktop Sentinel p95 improvement of at least 20% versus baseline while decode and
+  end-to-end throughput degrade by no more than 25%; report uncertainty and distinguish Sentinel
+  results from actual GUI latency;
+- verify quality, recovery, manual disable, restoration, zero silent request losses, zero orphan
+  runtimes, and zero unauthorized process changes.
