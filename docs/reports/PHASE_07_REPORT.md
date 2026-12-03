@@ -78,6 +78,14 @@ adapter contract; and verifies the production evidence selector plus its conserv
 Only sanitized JSON/JSONL evidence is uploaded. A green workflow means it completed safely, not
 that the experiment passed.
 
+The first `v2` run, [GitHub Actions run 47196862903](https://github.com/Gheubj/Adaptive/actions/runs/47196862903),
+proved that the temporary-swap procedure works: it was a GitHub-hosted x86_64 VM with about
+15.8 GiB available RAM, about 82.7 GiB free disk and 5 GiB usable swap. It then stopped during
+`cmake --build` with exit code 2, before model acquisition, contract execution or inference. The
+artifact contained only environment and final-status files; its first implementation omitted the
+compiler-output tail, so that exit code is not enough to identify the build limitation. The focused
+diagnostic repair now sanitizes and preserves that tail for the one rerun of the same pinned scope.
+
 ## Phase 7B local preflight
 
 The owner authorized a bounded `ik_llama.cpp` acquisition and validation attempt. The official

@@ -4,6 +4,8 @@ import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 
 def _research_module():
     path = Path(__file__).parents[1] / "scripts" / "run_phase7_runtime_research.py"
@@ -72,3 +74,21 @@ def test_frozen_protocol_uses_interleaved_randomized_blocks_and_meaningful_gener
     assert research.BENCHMARK_TOKENS >= 64
     assert order != sorted(order)
     assert {"llama.cpp", "ik_llama.cpp"} == set(order)
+
+
+def test_failed_build_command_keeps_a_sanitized_diagnostic(monkeypatch) -> None:
+    research = _research_module()
+    monkeypatch.setattr(
+        research.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=2,
+            stdout="fatal error in /tmp/phase7b-runtime-work/ik/build/source.cpp: missing header",
+        ),
+    )
+
+    with pytest.raises(RuntimeError, match="exit 2") as error:
+        research.command("cmake", "--build", "build")
+
+    assert "/tmp/phase7b-runtime-work" not in str(error.value)
+    assert "<path>" in str(error.value)

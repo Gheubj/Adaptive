@@ -15,6 +15,7 @@ import math
 import os
 import platform
 import random
+import re
 import shutil
 import statistics
 import subprocess
@@ -76,8 +77,11 @@ def write(path: Path, value: object) -> None:
 
 def command(*args: str, cwd: Path | None = None) -> str:
     completed = subprocess.run(
-        args, cwd=cwd, check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+        args, cwd=cwd, check=False, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
     )
+    if completed.returncode:
+        output = re.sub(r"/(?:[^\s:]+/)+[^\s:]+", "<path>", completed.stdout[-4000:])
+        raise RuntimeError(f"command {args[0]!r} failed with exit {completed.returncode}: {output}")
     return completed.stdout[-8000:]
 
 

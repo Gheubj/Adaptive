@@ -65,3 +65,8 @@ runner had zero usable swap while the frozen protocol requires at least 1 GiB. P
 repair and adds an authorized, runner-local temporary 2 GiB swap setup with teardown, plus a frozen
 randomized paired protocol. Phase 7 real validation is **pending** that isolated execution; no
 performance result is claimed yet.
+
+The first temporary-swap research run passed all resource thresholds but stopped at `cmake --build`
+with exit code 2 before any model download or inference. Its initial status artifact did not preserve
+the compiler-output tail; the focused PR #8 repair adds sanitized diagnostics for the rerun. This is
+an infrastructure diagnosis gap, not comparative runtime evidence.
