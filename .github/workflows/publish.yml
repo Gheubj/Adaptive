@@ -1,0 +1,66 @@
+name: Publish Adaptive 0.5.0a1 to PyPI
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing GitHub Release tag whose verified assets will be published
+        required: true
+        default: v0.5.0-alpha.1
+        type: string
+
+# The workflow itself needs only read access to retrieve the already-published
+# GitHub Release assets. The OIDC token is granted only to the publish job.
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Validate release artifacts and publish to PyPI
+    # A manual run must originate from protected main and may publish only the
+    # reviewed alpha release. The `pypi` environment supplies the final owner
+    # approval gate configured for PyPI Trusted Publishing.
+    if: >-
+      github.repository == 'Gheubj/Adaptive' &&
+      github.ref == 'refs/heads/main' &&
+      inputs.release_tag == 'v0.5.0-alpha.1'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Download the verified GitHub Release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          mkdir --parents dist
+          gh release download "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --dir dist \
+            --pattern 'adaptive_local-0.5.0a1-py3-none-any.whl' \
+            --pattern 'adaptive_local-0.5.0a1.tar.gz'
+          test "$(find dist -maxdepth 1 -type f -printf '.' | wc -c)" -eq 2
+
+      - name: Verify approved artifact hashes
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' \
+            'c24b2baa6f14a5a58741de03e8c981fef206a068579a287ac33098e748b9cb82' \
+            'dist/adaptive_local-0.5.0a1-py3-none-any.whl' \
+            'da8fcda9fd31c59dd6b933af40aff3d4a5e4a13f5f12dae8d796c96617806bc4' \
+            'dist/adaptive_local-0.5.0a1.tar.gz' | sha256sum --check --strict
+
+      - name: Validate distributions with Twine
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check --upgrade twine
+          twine check dist/*
+
+      - name: Publish verified distributions to PyPI
+        # pypa/gh-action-pypi-publish v1.13.0, pinned to its reviewed tag commit.
+        uses: pypa/gh-action-pypi-publish@ed0c53931b1dc9bd32cbe73a98c7f6766f8a527e
