@@ -2,8 +2,8 @@
 
 ## Status
 
-**IN PROGRESS — software acceptance under development.** This document does not claim a release,
-real download, or measured performance improvement.
+**GO — end-to-end acceptance passed.** This document does not claim a release or measured
+performance improvement.
 
 ## Implemented safety foundations
 
@@ -38,3 +38,16 @@ llama.cpp runtime with `Reply with exactly: ok` and a two-token limit. It return
 single-host smoke test, not a benchmark or a claim about downloaded Hub artifacts.
 
 Phase 5R remains deferred under ADR-0019 and is unaffected.
+
+## Real acquisition and offline acceptance
+
+On 2026-12-03, a clean Adaptive wheel acquired exactly one public, ungated artifact through
+`adaptive pull`: `Qwen/Qwen2.5-0.5B-Instruct-GGUF`, file
+`qwen2.5-0.5b-instruct-q4_k_m.gguf`, Apache-2.0, immutable revision
+`9217f5db79a29953eb74d5343926648285ec7e67`. The reviewed size and verified on-disk size were
+491400032 bytes; SHA-256 was
+`74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db`.
+
+It was registered as `qwen25-real-q4km` in a fresh registry and ran locally by model ID. A restarted
+run with `HF_HUB_OFFLINE=1` also returned `Ok`, proving that registered execution does not need Hub
+access. This is a bounded functional smoke test, not a throughput benchmark.

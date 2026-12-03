@@ -29,5 +29,10 @@ resolved revision, verifies available checksums, and records it in the existing 
 `adaptive models import PATH` validates a user-supplied GGUF and adds its SHA-256. `adaptive setup`
 provides a no-download recommendation path; downloading remains a separate explicit command.
 
+For reviewable acquisition, `adaptive pull` requires the exact reviewed `--revision` commit SHA.
+Each repository/revision receives an isolated destination subtree; filenames that attempt to escape it
+are rejected. The destination filesystem is checked immediately before transfer and the final file's
+size and checksum are verified before registry persistence.
+
 Recommendations explain their assumptions and do not invent benchmarks, quality scores, or tokens per
 second. AutoTune and resource management remain separate explicit experimental opt-ins.

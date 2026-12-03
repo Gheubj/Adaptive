@@ -11,7 +11,7 @@ Status: **SOFTWARE ACCEPTED / EXPERIMENTAL VALIDATION DEFERRED**
 | 3 | Runtime Management | GO |
 | 4 | Automatic Inference Tuning | GO / RESEARCH NO-GO |
 | 5 | Adaptive Resource Management | SOFTWARE ACCEPTED / EXPERIMENTAL VALIDATION DEFERRED (Phase 5R) |
-| 6 | Model Hub & Hugging Face | IN PROGRESS |
+| 6 | Model Hub & Hugging Face | GO — END-TO-END ACCEPTANCE PASSED |
 | 7 | Multi-Runtime Intelligence | NOT STARTED |
 | 8 | Heterogeneous Computing | NOT STARTED |
 | 9 | Multi-GPU Optimization | NOT STARTED |

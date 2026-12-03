@@ -343,7 +343,10 @@ class ModelHubService:
             raise HubError("artifact filename is unsafe")
         repo_key = hashlib.sha256(f"{model.repo_id}@{model.revision}".encode()).hexdigest()[:16]
         destination = destination / repo_key
-        free = self._disk_free() if self._disk_free else shutil.disk_usage(destination.parent).free
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        actual_free = shutil.disk_usage(destination.parent).free
+        injected_free = self._disk_free() if self._disk_free else actual_free
+        free = min(actual_free, injected_free)
         required = (artifact.size_bytes or 0) + RESERVE_BYTES
         if artifact.size_bytes is not None and free < required:
             raise HubError("insufficient disk space before download")
@@ -366,6 +369,8 @@ class ModelHubService:
         if artifact.sha256:
             if not self._digest_matches(local, artifact.sha256):
                 raise HubError("download checksum verification failed")
+        if local.stat().st_size != artifact.size_bytes:
+            raise HubError("downloaded file size differs from reviewed metadata")
         inspect_gguf(local)
         local_model = LocalModel(
             model_id=model_id,
