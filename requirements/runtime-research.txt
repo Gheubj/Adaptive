@@ -1,0 +1,6 @@
+# Deliberately small runner-only lock. The workflow installs Adaptive with --no-deps
+# after these exact requirements so a new resolver choice cannot alter this experiment.
+httpx==0.28.1
+huggingface_hub==0.30.2
+pydantic==2.10.6
+psutil==6.1.1

@@ -12,7 +12,7 @@ Status: **SOFTWARE ACCEPTED / EXPERIMENTAL VALIDATION DEFERRED**
 | 4 | Automatic Inference Tuning | GO / RESEARCH NO-GO |
 | 5 | Adaptive Resource Management | SOFTWARE ACCEPTED / EXPERIMENTAL VALIDATION DEFERRED (Phase 5R) |
 | 6 | Model Hub & Hugging Face | GO — END-TO-END ACCEPTANCE PASSED |
-| 7 | Multi-Runtime Intelligence | NOT STARTED |
+| 7 | Multi-Runtime Intelligence | IN PROGRESS — evidence-only selection foundation; real gate blocked |
 | 8 | Heterogeneous Computing | NOT STARTED |
 | 9 | Multi-GPU Optimization | NOT STARTED |
 | 10 | Advanced Decoding & Caching | NOT STARTED |
@@ -51,3 +51,11 @@ safe memory/swap headroom, or a runnable production A/B/C cgroup benchmark harne
 Phase 5 performance GO and makes no desktop-latency, throughput, memory-saving, or OS-control-default
 claim. The owner explicitly authorized proceeding to Phase 6 while preserving all original Phase 5
 criteria; see ADR-0019 and `docs/ROADMAP_ADDENDUM.md`.
+
+Phase 7 has started its software foundation: a runtime registry exposes verification status,
+compatibility facts and limitations; automatic selection only accepts a locally verified executable
+and compatible GGUF model; and last-known-good evidence is keyed to model hash, hardware fingerprint
+and runtime build identity. The current host has one verified llama.cpp runtime only. No ik_llama.cpp
+or other independently verified runtime is installed, and available memory/swap headroom is not safe
+for the frozen paired measurement protocol. Therefore the Phase 7 multi-runtime gate is **blocked**;
+mocked contract tests and selection tests are not presented as real multi-runtime validation.

@@ -18,6 +18,13 @@ from adaptive_local.resources.schemas import (
     ResourceSnapshot,
 )
 from adaptive_local.runtimes.base import GenerationResult
+from adaptive_local.runtimes.errors import RuntimeNotFoundError
+from adaptive_local.runtimes.intelligence import (
+    RuntimeDescriptor,
+    RuntimeSelectionStore,
+    RuntimeSelector,
+    RuntimeVerification,
+)
 from adaptive_local.runtimes.schemas import MemoryEstimate
 
 
@@ -87,6 +94,74 @@ def test_managed_affinity_cli_option_is_explicit_and_resource_managed_only():
     )
     assert parsed.resource_management is True
     assert parsed.managed_affinity_cpus == [0, 1]
+
+
+def test_engine_selection_cli_defaults_to_verified_llama_and_accepts_explicit_engine():
+    default = _parser().parse_args(["run", "model.gguf", "--prompt", "ok"])
+    explicit = _parser().parse_args(
+        ["run", "model.gguf", "--prompt", "ok", "--engine", "llama.cpp"]
+    )
+    selection = _parser().parse_args(["runtime", "select", "model.gguf", "--json"])
+    assert default.engine == "auto"
+    assert explicit.engine == "llama.cpp"
+    assert selection.engine == "auto"
+
+
+def test_runtime_select_reports_only_verified_engine_and_rejects_unknown(
+    monkeypatch, tmp_path, capsys
+):
+    model_path = tmp_path / "model.gguf"
+    model_path.write_bytes(b"GGUF")
+    runtime_path = tmp_path / "llama-server"
+    runtime_path.write_text("runtime")
+    runtime_path.chmod(0o755)
+    model = LocalModel("model", model_path, file_sha256="a" * 64)
+    config = SimpleNamespace(registry_path=tmp_path / "registry.json", runtime_path=runtime_path)
+    monkeypatch.setattr(cli_main, "_registry", lambda _path: ModelRegistry((model,)))
+    monkeypatch.setattr(cli_main.RuntimeManager, "resolve", lambda _self, _requested: runtime_path)
+    monkeypatch.setattr(
+        cli_main,
+        "inspect_hardware",
+        lambda *_args, **_kwargs: SimpleNamespace(fingerprint=SimpleNamespace(digest="host")),
+    )
+    monkeypatch.setattr(
+        cli_main,
+        "_runtime_selector",
+        lambda runtime, _cache, **_kwargs: RuntimeSelector(
+            (
+                RuntimeDescriptor(
+                    runtime_id="llama.cpp",
+                    display_name="llama.cpp",
+                    executable=runtime,
+                    verification=RuntimeVerification.VERIFIED,
+                    version="test",
+                    build_identity="test",
+                    supported_platforms=("linux",),
+                    supported_architectures=("x86_64",),
+                    supported_formats=("gguf",),
+                ),
+            ),
+            RuntimeSelectionStore(tmp_path / "selection.json"),
+        ),
+    )
+    auto = _parser().parse_args(
+        ["runtime", "select", "model", "--cache", str(tmp_path / "cache"), "--json"]
+    )
+    assert cli_main._runtime_command(auto, config) == 0
+    assert json.loads(capsys.readouterr().out)["runtime_id"] == "llama.cpp"
+    unknown = _parser().parse_args(
+        [
+            "runtime",
+            "select",
+            "model",
+            "--cache",
+            str(tmp_path / "cache"),
+            "--engine",
+            "ik_llama.cpp",
+        ]
+    )
+    with pytest.raises(RuntimeNotFoundError, match="not eligible"):
+        cli_main._runtime_command(unknown, config)
 
 
 def _startup_snapshot(*, cpu: float = 0.0, memory: float = 0.0, available: int = 10_000):
@@ -187,12 +262,15 @@ def _startup_args(*, managed: bool):
 def _configure_startup(monkeypatch, tmp_path, snapshot, *, available_hardware=2 * 1024**3):
     model_path = tmp_path / "model.gguf"
     model_path.write_bytes(b"x")
+    runtime_path = tmp_path / "llama-server"
+    runtime_path.write_text("test runtime")
+    runtime_path.chmod(0o755)
     model = LocalModel(model_id="m", path=model_path)
     monkeypatch.setattr(cli_main, "_registry", lambda _path: ModelRegistry((model,)))
     monkeypatch.setattr(
         cli_main.RuntimeManager,
         "resolve",
-        lambda _self, _requested: tmp_path / "llama-server",
+        lambda _self, _requested: runtime_path,
     )
     monkeypatch.setattr(
         cli_main,
@@ -204,6 +282,26 @@ def _configure_startup(monkeypatch, tmp_path, snapshot, *, available_hardware=2 
     monkeypatch.setattr(cli_main, "collect_snapshot", lambda: snapshot)
     monkeypatch.setattr(cli_main, "LlamaCppAdapter", _StartupAdapter)
     monkeypatch.setattr(cli_main, "ResourceMonitor", _NoopMonitor)
+    monkeypatch.setattr(
+        cli_main,
+        "_runtime_selector",
+        lambda runtime, _cache, **_kwargs: RuntimeSelector(
+            (
+                RuntimeDescriptor(
+                    runtime_id="llama.cpp",
+                    display_name="llama.cpp",
+                    executable=runtime,
+                    verification=RuntimeVerification.VERIFIED,
+                    version="test",
+                    build_identity="test",
+                    supported_platforms=("linux",),
+                    supported_architectures=("x86_64",),
+                    supported_formats=("gguf",),
+                ),
+            ),
+            RuntimeSelectionStore(tmp_path / "selection.json"),
+        ),
+    )
     _StartupAdapter.instances.clear()
     return model
 

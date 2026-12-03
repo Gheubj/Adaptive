@@ -132,3 +132,39 @@ Management Experimental Validation**. Resource management remains explicit opt-i
 cgroup controls remain unavailable for production execution; unmanaged inference is unchanged; and
 AutoTune remains research-only. Phase 5R must be completed before claiming validated Resource
 Manager performance or promoting unverified OS controls to production defaults.
+
+## ADR-0020: runtime selection is evidence-only and fails closed
+
+Decision: Phase 7 lists roadmap runtimes separately from verified implementations. Automatic
+selection requires a locally executable, compatible runtime with a recorded build identity; unknown,
+unsupported, incompatible, or merely described engines are excluded. Explicit selection cannot
+override this requirement. The only implemented adapter on the current host is llama.cpp for
+Linux x86_64 CPU + GGUF. A last-known-good selection is reused only when the model hash, hardware
+fingerprint, runtime identifier and build identity match. Optimization packs require exact
+provenance and validated status.
+
+Rationale: a larger model file, a runtime name, or a mocked test is not evidence that an engine is
+compatible, higher quality, or faster. This prevents implicit installation or backend substitution.
+A second real runtime and paired measured evidence remain mandatory for the Phase 7 gate.
+
+## ADR-0021: comparative runtime evidence must be quality-gated and conclusive
+
+Decision: automatic runtime selection may consume comparative measurements only when each record
+matches the exact model hash, hardware fingerprint, workload and runtime build, has validated
+provenance, at least eight samples, passed quality and reliability checks, and has a bounded latency
+confidence interval. It may switch from the verified default only when the candidate's upper
+end-to-end latency bound is strictly below every alternative's lower bound. Overlap, stale identity,
+unknown quality, missing evidence or failed persistence is inconclusive and leaves the safe default
+in place.
+
+Rationale: availability, a binary hash, an individual fast run or a mean without uncertainty cannot
+justify a performance selection. This preserves the original Phase 7 evidence requirement while
+allowing the selector to consume actual validated evidence once it exists.
+
+## ADR-0022: runtime verification is contract evidence, not executable discovery
+
+Decision: discovering an executable and calculating its SHA-256 marks a runtime as `DETECTED`, not
+`VERIFIED`. Verification requires independently recorded successful real-adapter contract evidence.
+This protects automatic selection from treating a corrupt, incompatible or merely present binary as
+validated. Historical llama.cpp verification is explicitly identified as such; a future ik_llama.cpp
+build must complete its own real contract run before becoming eligible.

@@ -22,7 +22,10 @@ Today, Adaptive provides hardware inspection, local GGUF execution, reproducible
 runtime management, experimental configuration search, and a safe Model Hub workflow.
 The Model Hub discovers Hugging Face metadata and can explicitly acquire compatible GGUF artifacts;
 it does not execute repository code, download anything automatically, or claim model performance.
-Multiple inference engines, GPU acceleration, and multi-GPU execution remain roadmap work.
+Phase 7 adds an evidence-only runtime registry and selection interface. Current real execution
+remains **llama.cpp + GGUF on Linux x86_64 CPU**: other engines are displayed as unknown or
+unsupported until their adapter, executable, and measurements are verified. GPU acceleration and
+multi-GPU execution remain roadmap work.
 
 ## Current capabilities
 
@@ -83,6 +86,7 @@ adaptive hardware inspect
 adaptive monitor --once --json
 adaptive runtime list
 adaptive runtime inspect
+adaptive runtime select /path/to/model.gguf --engine auto --json
 adaptive runtime install --artifact llamacpp-a300a9c-linux-x86_64-cpu-local
 adaptive run /path/to/model.gguf --prompt "Reply with exactly: ok" --max-tokens 8
 adaptive run /path/to/model.gguf --prompt "Explain recursion briefly." --stream
@@ -169,7 +173,8 @@ flowchart LR
     CLI --> Runtime[Runtime manager]
     CLI --> Bench[Benchmark engine]
     Bench --> Tune[Experimental AutoTune]
-    Runtime --> Adapter[llama.cpp adapter]
+    Runtime --> Selector[Evidence-only runtime selector]
+    Selector --> Adapter[Verified llama.cpp adapter]
     Adapter --> Loopback[Private 127.0.0.1 llama-server]
     Loopback --> Model[User-provided GGUF]
     Bench --> Evidence[Local JSONL evidence]
@@ -188,7 +193,8 @@ distributed inference. Those components are not implemented yet.
 | AutoTune | Experimental — research no-go for confirmed speedup |
 | Adaptive Resource Management | Software accepted; experimental validation deferred to Phase 5R; no performance claim |
 | Model Hub & Hugging Face | Completed — Developer Alpha 0.5.0a1 |
-| Multi-Runtime, Heterogeneous Computing, Multi-GPU | Planned |
+| Multi-Runtime Intelligence | In progress — software foundation; real multi-runtime validation blocked |
+| Heterogeneous Computing, Multi-GPU | Planned |
 | Advanced Decoding, Memory Optimization, Quantization | Planned |
 | Custom GPU Kernels, Native Runtime, Distributed Inference | Planned |
 

@@ -46,6 +46,15 @@ from adaptive_local.runtimes.base import GenerationRequest
 from adaptive_local.runtimes.cache import RuntimeCache
 from adaptive_local.runtimes.errors import RuntimeManagementError
 from adaptive_local.runtimes.installer import RuntimeInstaller
+from adaptive_local.runtimes.intelligence import (
+    ComparativeEvidenceStore,
+    RuntimeContractEvidence,
+    RuntimeSelectionStore,
+    RuntimeSelector,
+    builtin_runtime_descriptors,
+    executable_descriptor,
+    workload_fingerprint,
+)
 from adaptive_local.runtimes.llamacpp import LlamaCppAdapter
 from adaptive_local.runtimes.manager import RuntimeManager
 from adaptive_local.runtimes.schemas import RuntimeConfig
@@ -124,7 +133,7 @@ def _parser() -> argparse.ArgumentParser:
     setup.add_argument("--non-interactive", action="store_true")
     setup.add_argument("--skip-download", action="store_true")
     setup.add_argument("--json", action="store_true", dest="as_json")
-    run = commands.add_parser("run", help="run one local GGUF model through llama.cpp")
+    run = commands.add_parser("run", help="run one local model through a verified engine")
     run.add_argument("model", help="registered model ID or path to a .gguf file")
     run.add_argument("--prompt", required=True)
     run.add_argument("--max-tokens", type=int, default=64)
@@ -152,6 +161,12 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--profile", choices=tuple(item.value for item in TuneProfile))
     run.add_argument("--profile-cache", type=Path, default=Path(".adaptive/cache/autotune"))
     run.add_argument("--runtime", type=Path, help="explicit llama-server executable")
+    run.add_argument(
+        "--engine",
+        choices=("auto", "llama.cpp", "ik_llama.cpp"),
+        default="auto",
+        help="verified engine selection; auto retains the verified llama.cpp default",
+    )
     run.add_argument(
         "--runtime-cache",
         type=Path,
@@ -201,6 +216,23 @@ def _parser() -> argparse.ArgumentParser:
     runtime_verify.add_argument("--cache", type=Path)
     runtime_rollback = runtime_sub.add_parser("rollback")
     runtime_rollback.add_argument("--cache", type=Path)
+    runtime_select = runtime_sub.add_parser(
+        "select", help="explain a verified runtime selection without installing anything"
+    )
+    runtime_select.add_argument("model", help="registered model ID or a local GGUF path")
+    runtime_select.add_argument(
+        "--engine", choices=("auto", "llama.cpp", "ik_llama.cpp"), default="auto"
+    )
+    runtime_select.add_argument("--runtime", type=Path, help="explicit llama-server executable")
+    runtime_select.add_argument("--cache", type=Path)
+    runtime_select.add_argument("--prompt", default="")
+    runtime_select.add_argument("--max-tokens", type=int, default=128)
+    runtime_select.add_argument("--temperature", type=float, default=0.7)
+    runtime_select.add_argument("--seed", type=int, default=3407)
+    runtime_select.add_argument("--context-length", type=int)
+    runtime_select.add_argument("--threads", type=int)
+    runtime_select.add_argument("--stream", action="store_true")
+    runtime_select.add_argument("--json", action="store_true", dest="as_json")
     tune = commands.add_parser("tune", help="measure and validate a local inference profile")
     tune.add_argument("model")
     tune.add_argument("--mode", choices=tuple(item.value for item in TuneMode), default="quick")
@@ -240,6 +272,53 @@ def _catalog():
     return load_catalog(path)
 
 
+def _contract_evidence(
+    cache_root: Path, runtime_id: str, binary_sha256: str, hardware_fingerprint: str
+) -> RuntimeContractEvidence | None:
+    """Load a runner-produced, structured contract record for one exact binary."""
+    try:
+        payload = json.loads((cache_root / "contract-evidence.json").read_text())
+        records = payload.get("contracts") if isinstance(payload, dict) else None
+        if not isinstance(records, list):
+            return None
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            evidence = RuntimeContractEvidence(**record)
+            if evidence.validates(runtime_id, binary_sha256, hardware_fingerprint):
+                return evidence
+    except (OSError, json.JSONDecodeError, TypeError):
+        return None
+    return None
+
+
+def _runtime_selector(
+    runtime_path: Path, cache_root: Path, *, hardware_fingerprint: str
+) -> RuntimeSelector:
+    """Build an evidence-only selector around the already resolved llama runtime.
+
+    Other roadmap runtimes remain visible as unknown or unsupported descriptors until a
+    separately verified adapter and executable are available. This function never installs,
+    downloads, or converts anything.
+    """
+    binary_sha256 = _file_sha256(runtime_path)
+    discovered = executable_descriptor(
+        "llama.cpp",
+        runtime_path,
+        contract_evidence=_contract_evidence(
+            cache_root, "llama.cpp", binary_sha256, hardware_fingerprint
+        ),
+    )
+    descriptors = (discovered,) + tuple(
+        item for item in builtin_runtime_descriptors() if item.runtime_id != "llama.cpp"
+    )
+    return RuntimeSelector(
+        descriptors,
+        RuntimeSelectionStore(cache_root / "selection.json"),
+        ComparativeEvidenceStore(cache_root / "comparative-evidence.json"),
+    )
+
+
 def _runtime_command(args: argparse.Namespace, config) -> int:
     cache = _runtime_cache(args)
     installer = RuntimeInstaller(cache)
@@ -260,6 +339,17 @@ def _runtime_command(args: argparse.Namespace, config) -> int:
             )
         for artifact in artifacts.values():
             print(json.dumps({"available_artifact": artifact.model_dump(mode="json")}))
+        for descriptor in builtin_runtime_descriptors():
+            print(
+                json.dumps(
+                    {
+                        "runtime_id": descriptor.runtime_id,
+                        "verification": descriptor.verification.value,
+                        "formats": descriptor.supported_formats,
+                        "limitations": descriptor.limitations,
+                    }
+                )
+            )
         return 0
     if args.runtime_command == "inspect":
         executable = RuntimeManager(cache.root).resolve(config.runtime_path)
@@ -298,6 +388,36 @@ def _runtime_command(args: argparse.Namespace, config) -> int:
         return 0
     if args.runtime_command == "verify":
         print(installer.verify_installed(args.artifact_id).model_dump_json(indent=2))
+        return 0
+    if args.runtime_command == "select":
+        model = _registry(config.registry_path).resolve(args.model)
+        runtime_path = RuntimeManager(cache.root).resolve(args.runtime or config.runtime_path)
+        profile = inspect_hardware(Path("."), runtime_path)
+        context_length = args.context_length or getattr(config, "context_length", 2048)
+        threads = args.threads or getattr(config, "threads", 1)
+        selected = _runtime_selector(
+            runtime_path, cache.root, hardware_fingerprint=profile.fingerprint.digest
+        ).select(
+            model,
+            engine=args.engine,
+            hardware_fingerprint=profile.fingerprint.digest,
+            workload_fingerprint=workload_fingerprint(
+                prompt=args.prompt,
+                max_tokens=args.max_tokens,
+                temperature=args.temperature,
+                seed=args.seed,
+                context_length=context_length,
+                threads=threads,
+                stream=args.stream,
+            ),
+        )
+        payload = {
+            "runtime_id": selected.runtime_id,
+            "path": str(selected.executable),
+            "selection_basis": selected.selection_basis,
+            "excluded": selected.excluded,
+        }
+        print(json.dumps(payload, indent=2) if args.as_json else json.dumps(payload))
         return 0
     print(installer.rollback().model_dump_json(indent=2))
     return 0
@@ -649,6 +769,24 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
     requested_threads = args.threads or config.threads
     profile = None
     hardware = inspect_hardware(Path("."), runtime_path)
+    selector = _runtime_selector(
+        runtime_path, args.runtime_cache, hardware_fingerprint=hardware.fingerprint.digest
+    )
+    selection = selector.select(
+        model,
+        engine=getattr(args, "engine", "auto"),
+        hardware_fingerprint=hardware.fingerprint.digest,
+        workload_fingerprint=workload_fingerprint(
+            prompt=args.prompt,
+            max_tokens=args.max_tokens,
+            temperature=args.temperature,
+            seed=args.seed,
+            context_length=requested_context,
+            threads=requested_threads,
+            stream=args.stream,
+        ),
+    )
+    runtime_path = selection.executable
     if _profile_application_allowed(args, config_source):
         profiles = ProfileCache(args.profile_cache).compatible_profiles(
             hardware_fingerprint=hardware.fingerprint.digest,
@@ -844,6 +982,11 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
                     ),
                     file=sys.stderr,
                 )
+        selector.record_success(
+            selection,
+            model,
+            hardware_fingerprint=hardware.fingerprint.digest,
+        )
     finally:
         if monitor:
             monitor.stop()
