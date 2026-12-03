@@ -2,7 +2,7 @@
 
 ## Status
 
-**SOFTWARE FOUNDATION IMPLEMENTED / REAL MULTI-RUNTIME VALIDATION DEFERRED.**
+**SOFTWARE FOUNDATION IMPLEMENTED / REAL MULTI-RUNTIME VALIDATION PENDING.**
 
 Phase 7 is not complete and makes no claim that Adaptive has selected the fastest or highest-quality
 runtime. The release target is development version `0.6.0a1`; no tag, release, or publication was
@@ -58,7 +58,8 @@ Two manual workflow attempts on 2026-12-03 stopped before compilation, model dow
 artifact creation. The immediate cause was a workflow-script defect: it called `disk_usage()` on the
 artifact directory before creating that directory (`FileNotFoundError`). Commit `99f776d` fixes this
 by creating the directory at the start of preflight; it is intentionally held on a separate local
-fix branch and has not been pushed or merged. No rerun is planned during this deferral.
+fix branch and has not been pushed or merged. This is an infrastructure defect, not a hardware
+limitation or an experimental result.
 
 When the work resumes: merge that minimal fix, open **Actions** → **Phase 7B Runtime Research** →
 **Run workflow**, select `main`, and inspect `final-status.json` in the uploaded artifact. A green
@@ -121,10 +122,10 @@ the wheel installed into a fresh virtual environment with declared dependencies,
 `adaptive 0.6.0a1`, accepted `adaptive runtime --help`, and passed `pip check`. `twine check` was
 not run because Twine is not a declared development dependency in the isolated test environment.
 
-## Deferral and conditions to resume
+## Pending validation and conditions to resume
 
 Phase 7B software work can continue, but the original Phase 7 completion gate cannot be claimed
-until the real validation is resumed. Before that, push and merge `99f776d`, then use either a quiet
+until the real validation runs. Before that, push and merge `99f776d`, then use either a quiet
 local host with at least 4 GiB available RAM and usable swap or the isolated runner. Clone only the
 reviewed upstream revisions, record source and binary SHA-256 values, build with bounded parallelism,
 and validate both adapters against the frozen contract and paired protocol. Record failures as
