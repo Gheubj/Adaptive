@@ -168,7 +168,8 @@ distributed inference. Those components are not implemented yet.
 | Foundation, Hardware Intelligence, Benchmark Engine, Runtime Management | Completed |
 | AutoTune | Experimental — research no-go for confirmed speedup |
 | Adaptive Resource Management | Software accepted; experimental validation deferred to Phase 5R; no performance claim |
-| Model Hub, Multi-Runtime, Heterogeneous Computing, Multi-GPU | Planned |
+| Model Hub & Hugging Face | Completed — Developer Alpha 0.5.0a1 |
+| Multi-Runtime, Heterogeneous Computing, Multi-GPU | Planned |
 | Advanced Decoding, Memory Optimization, Quantization | Planned |
 | Custom GPU Kernels, Native Runtime, Distributed Inference | Planned |
 
