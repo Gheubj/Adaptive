@@ -85,6 +85,11 @@ proved that the temporary-swap procedure works: it was a GitHub-hosted x86_64 VM
 artifact contained only environment and final-status files; its first implementation omitted the
 compiler-output tail, so that exit code is not enough to identify the build limitation. The focused
 diagnostic repair now sanitizes and preserves that tail for the one rerun of the same pinned scope.
+That rerun identified the concrete cause: the `all` build target attempted optional embedded web-UI
+asset generation and found incomplete `bundle[hash].js/css` assets. The measured runtime uses only
+the loopback OpenAI-compatible server, so the focused repair explicitly disables the optional UI and
+builds the documented `llama-server` target only. This preserves the runtime contract and benchmark
+protocol; it does not hide a runtime build failure.
 
 ## Phase 7B local preflight
 

@@ -92,3 +92,31 @@ def test_failed_build_command_keeps_a_sanitized_diagnostic(monkeypatch) -> None:
 
     assert "/tmp/phase7b-runtime-work" not in str(error.value)
     assert "<path>" in str(error.value)
+
+
+def test_runtime_build_targets_only_server_and_disables_optional_web_ui(
+    monkeypatch, tmp_path: Path
+) -> None:
+    research = _research_module()
+    calls: list[tuple[str, ...]] = []
+
+    def fake_command(*args: str, **kwargs: object) -> str:
+        calls.append(args)
+        if args[:3] == ("cmake", "--build", "build"):
+            server = tmp_path / "runtime" / "build" / "bin" / "llama-server"
+            server.parent.mkdir(parents=True)
+            server.write_text("runtime")
+        return ""
+
+    monkeypatch.setattr(research, "command", fake_command)
+
+    executable = research.clone_and_build(
+        "https://example.invalid/runtime.git", "revision", tmp_path, "runtime"
+    )
+
+    configure = calls[2]
+    build = calls[3]
+    assert "-DLLAMA_BUILD_UI=OFF" in configure
+    assert "-DLLAMA_USE_PREBUILT_UI=OFF" in configure
+    assert build[build.index("--target") + 1] == "llama-server"
+    assert executable.name == "llama-server"

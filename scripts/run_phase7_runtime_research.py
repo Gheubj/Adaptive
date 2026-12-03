@@ -136,9 +136,22 @@ def clone_and_build(source: str, revision: str, root: Path, label: str) -> Path:
         "build",
         "-DGGML_NATIVE=ON",
         "-DCMAKE_BUILD_TYPE=Release",
+        "-DLLAMA_BUILD_UI=OFF",
+        "-DLLAMA_USE_PREBUILT_UI=OFF",
         cwd=checkout,
     )
-    command("cmake", "--build", "build", "--config", "Release", "-j", "1", cwd=checkout)
+    command(
+        "cmake",
+        "--build",
+        "build",
+        "--config",
+        "Release",
+        "--target",
+        "llama-server",
+        "-j",
+        "1",
+        cwd=checkout,
+    )
     matches = list((checkout / "build").rglob("llama-server"))
     if not matches:
         raise RuntimeError(f"{label} build did not produce llama-server")

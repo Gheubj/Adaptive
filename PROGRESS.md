@@ -70,3 +70,6 @@ The first temporary-swap research run passed all resource thresholds but stopped
 with exit code 2 before any model download or inference. Its initial status artifact did not preserve
 the compiler-output tail; the focused PR #8 repair adds sanitized diagnostics for the rerun. This is
 an infrastructure diagnosis gap, not comparative runtime evidence.
+The diagnostic rerun identified optional embedded web-UI asset generation in the `all` CMake target
+as the cause; Phase 7B now builds only the required `llama-server` target with the optional UI
+disabled. This has not yet produced any runtime measurement.
