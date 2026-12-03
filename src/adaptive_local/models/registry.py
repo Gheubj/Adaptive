@@ -18,6 +18,10 @@ class LocalModel:
     license: str = "unknown"
     context_length: int | None = None
     file_sha256: str | None = None
+    source_repo: str | None = None
+    revision: str | None = None
+    source_filename: str | None = None
+    file_size_bytes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -72,3 +76,25 @@ class ModelRegistry:
                 message = "available; hash valid" if valid else "hash mismatch"
             result.append(ModelStatus(model, available, valid, message))
         return tuple(result)
+
+    def register(self, model: LocalModel) -> None:
+        """Persist a model only after its artifact has been validated.
+
+        A registry without a source is intentionally read-only: callers must
+        make the storage location explicit rather than silently creating one.
+        """
+        if self.source is None:
+            raise ValueError("cannot persist a registry without a source path")
+        self._models[model.model_id] = model
+        payload = {
+            "models": [
+                {
+                    **item.__dict__,
+                    "path": str(item.path),
+                }
+                for item in self.models()
+            ]
+        }
+        temporary = self.source.with_suffix(self.source.suffix + ".tmp")
+        temporary.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+        temporary.replace(self.source)

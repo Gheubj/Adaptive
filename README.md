@@ -16,9 +16,10 @@ whether a change actually helps without making the rest of the computer unrespon
 also vary substantially between machines and workloads.
 
 Today, Adaptive provides hardware inspection, local GGUF execution, reproducible benchmarking,
-runtime management, and experimental configuration search. Model recommendation, multiple
-inference engines, GPU acceleration, multi-GPU execution, and model downloads are roadmap work,
-not current features. Resource observation and conservative local admission are experimental.
+runtime management, experimental configuration search, and an in-progress safe Model Hub workflow.
+The Model Hub discovers Hugging Face metadata and can explicitly acquire compatible GGUF artifacts;
+it does not execute repository code, download anything automatically, or claim model performance.
+Multiple inference engines, GPU acceleration, and multi-GPU execution remain roadmap work.
 
 ## Current capabilities
 
@@ -27,6 +28,8 @@ not current features. Resource observation and conservative local admission are 
 - Local GGUF inference through llama.cpp, including streaming, cancellation, timeout handling, and
   conservative RAM admission.
 - Managed llama.cpp runtime installation, integrity verification, rollback, and offline reuse.
+- Bounded Hugging Face model metadata search, GGUF-only compatibility checks for the current runtime,
+  explicit reviewed downloads, and local GGUF registry import.
 - Reproducible benchmark workloads, resource measurements, desktop-impact sentinels, deterministic
   quality evaluation, uncertainty summaries, and configuration comparison.
 - Experimental AutoTune search with heuristic, random, Optuna TPE, successive-halving, Pareto, and
@@ -53,7 +56,7 @@ For the optional Optuna TPE search strategy, install `python -m pip install -e '
 ## Quick start
 
 Adaptive expects a user-provided llama.cpp runtime and a user-provided GGUF model. It never
-downloads a model automatically.
+downloads a model automatically. The optional Model Hub flow is explicit:
 
 ```bash
 adaptive doctor
@@ -64,6 +67,11 @@ adaptive runtime inspect
 adaptive runtime install --artifact llamacpp-a300a9c-linux-x86_64-cpu-local
 adaptive run /path/to/model.gguf --prompt "Reply with exactly: ok" --max-tokens 8
 adaptive run /path/to/model.gguf --prompt "Explain recursion briefly." --stream
+adaptive search "GGUF" --limit 10
+adaptive recommend "GGUF" --task "general chat"
+# Review repository, license, revision, filename, and size first; then:
+adaptive pull OWNER/REPOSITORY FILE.gguf --id local-model --yes
+adaptive models import /path/to/model.gguf
 ```
 
 Resource management is explicitly opt-in. The normal opt-in path adds admission and lifecycle
