@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -51,6 +52,7 @@ class HubModel:
     license: str | None = None
     gated: bool | None = None
     card: str | None = None
+    languages: tuple[str, ...] = ()
 
     @property
     def gguf_files(self) -> tuple[HubFile, ...]:
@@ -74,6 +76,18 @@ class ModelPreferences:
     quality_vs_speed: str = "balanced"
     memory_budget_bytes: int | None = None
     disk_budget_bytes: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.task not in {"general chat", "coding", "mathematics", "reasoning", "summarization"}:
+            raise ValueError("unsupported task preference")
+        if self.quality_vs_speed not in {"quality", "balanced", "speed"}:
+            raise ValueError("quality/speed must be quality, balanced, or speed")
+        if not 128 <= self.context_length <= 131072:
+            raise ValueError("context length must be between 128 and 131072")
+        if self.memory_budget_bytes is not None and self.memory_budget_bytes <= 0:
+            raise ValueError("memory budget must be positive")
+        if self.disk_budget_bytes is not None and self.disk_budget_bytes <= 0:
+            raise ValueError("disk budget must be positive")
 
 
 @dataclass(frozen=True)
@@ -169,7 +183,7 @@ class ModelHubService:
                 )
             )
         card_data = self._value(info, "cardData", {}) or {}
-        tags = tuple(str(item) for item in (self._value(info, "tags", ()) or ()))
+        tags = tuple(str(item).lower() for item in (self._value(info, "tags", ()) or ()))
         tasks = tuple(
             item
             for item in tags
@@ -186,6 +200,9 @@ class ModelHubService:
             if self._value(info, "gated") is not None
             else None,
             card=self._value(info, "cardData") and str(self._value(info, "cardData")),
+            languages=tuple(
+                str(item).lower() for item in (self._value(card_data, "language", ()) or ())
+            ),
         )
 
     def compatibility(
@@ -198,22 +215,28 @@ class ModelHubService:
                 None,
                 artifact.size_bytes,
             )
-        if artifact.size_bytes is None:
+        if artifact.size_bytes is None or self._available_ram is None or self._disk_free is None:
             return Compatibility(
-                "uncertain", "artifact size is unknown", None, None, ("weight size unknown",)
+                "uncertain",
+                "artifact size or live resources are unknown",
+                None,
+                None,
+                ("unverified compatibility",),
+            )
+        if model.architecture and model.architecture not in {"text-generation", "unknown"}:
+            return Compatibility(
+                "incompatible", "unsupported architecture for llama.cpp", None, None
             )
         kv = max(64 * 1024**2, preferences.context_length * 32 * 1024)
         required_ram = artifact.size_bytes + kv + RESERVE_BYTES
         required_disk = artifact.size_bytes + RESERVE_BYTES
-        available = self._available_ram() if self._available_ram else None
-        disk = self._disk_free() if self._disk_free else None
-        ram_limit = (
-            preferences.memory_budget_bytes
-            if preferences.memory_budget_bytes is not None
-            else available
+        available = self._available_ram()
+        disk = self._disk_free()
+        ram_limit = min(
+            value for value in (available, preferences.memory_budget_bytes) if value is not None
         )
-        disk_limit = (
-            preferences.disk_budget_bytes if preferences.disk_budget_bytes is not None else disk
+        disk_limit = min(
+            value for value in (disk, preferences.disk_budget_bytes) if value is not None
         )
         if ram_limit is not None and required_ram > ram_limit:
             return Compatibility(
@@ -226,7 +249,7 @@ class ModelHubService:
         uncertainty = ("KV-cache estimate is conservative, not measured",)
         return Compatibility(
             "compatible",
-            "GGUF artifact fits the verified CPU/RAM budget",
+            "GGUF artifact fits current checked CPU/RAM and disk budgets",
             required_ram,
             required_disk,
             uncertainty,
@@ -240,15 +263,32 @@ class ModelHubService:
             for artifact in model.gguf_files:
                 compatibility = self.compatibility(model, artifact, preferences)
                 if compatibility.status == "compatible":
-                    task_match = "text-generation" in model.tasks or not model.tasks
-                    candidates.append(
-                        (artifact.size_bytes or 0, not task_match, model, artifact, compatibility)
+                    task_tags = {
+                        "general chat": "text-generation",
+                        "coding": "code",
+                        "mathematics": "math",
+                        "reasoning": "reasoning",
+                        "summarization": "summarization",
+                    }
+                    task_match = task_tags[preferences.task] in model.tasks
+                    language_match = (
+                        not preferences.language or preferences.language.lower() in model.languages
                     )
-        candidates.sort(key=lambda row: (row[1], row[0], row[2].repo_id))
+                    candidates.append(
+                        (
+                            not task_match,
+                            not language_match,
+                            artifact.size_bytes or 0,
+                            model,
+                            artifact,
+                            compatibility,
+                        )
+                    )
+        candidates.sort(key=lambda row: (row[0], row[1], row[2], row[3].repo_id))
         if not candidates:
             return ()
         ordered = {
-            "best_quality": sorted(candidates, key=lambda row: (-row[0], row[1]))[0],
+            "best_quality": candidates[0],
             "balanced": candidates[len(candidates) // 2],
             "fast": candidates[0],
             "lightweight": candidates[0],
@@ -256,7 +296,7 @@ class ModelHubService:
         used: set[tuple[str, str]] = set()
         result = []
         for category, row in ordered.items():
-            _, _, model, artifact, compatibility = row
+            _, _, _, model, artifact, compatibility = row
             key = (model.repo_id, artifact.name)
             if key in used:
                 continue
@@ -269,7 +309,7 @@ class ModelHubService:
                     compatibility,
                     (
                         f"{category.replace('_', ' ')}: {compatibility.reason}; "
-                        "benchmark speed is unknown"
+                        "heuristic recommendation; benchmark speed and quality are unknown"
                     ),
                 )
             )
@@ -292,14 +332,25 @@ class ModelHubService:
             raise HubError("gated model requires explicit access consent")
         if not model.revision or len(model.revision) < 8:
             raise HubError("model has no immutable resolved revision")
+        if not re.fullmatch(r"[0-9a-f]{40,64}", model.revision):
+            raise HubError("model revision is not an immutable commit hash")
         if not artifact.is_gguf:
             raise HubError("only GGUF artifacts can be acquired for llama.cpp")
-        free = self._disk_free() if self._disk_free else shutil.disk_usage(destination).free
+        if artifact.size_bytes is None:
+            raise HubError("artifact size is unknown; refusing download")
+        destination = destination.resolve()
+        if Path(artifact.name).is_absolute() or ".." in Path(artifact.name).parts:
+            raise HubError("artifact filename is unsafe")
+        repo_key = hashlib.sha256(f"{model.repo_id}@{model.revision}".encode()).hexdigest()[:16]
+        destination = destination / repo_key
+        free = self._disk_free() if self._disk_free else shutil.disk_usage(destination.parent).free
         required = (artifact.size_bytes or 0) + RESERVE_BYTES
         if artifact.size_bytes is not None and free < required:
             raise HubError("insufficient disk space before download")
         destination.mkdir(parents=True, exist_ok=True)
-        local = destination / artifact.name
+        local = (destination / artifact.name).resolve()
+        if destination not in local.parents:
+            raise HubError("artifact path escapes its destination")
         if not (
             local.is_file() and artifact.sha256 and self._digest_matches(local, artifact.sha256)
         ):

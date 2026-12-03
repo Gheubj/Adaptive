@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import logging
+import shutil
 import sys
 import time
 from importlib.resources import files
@@ -89,6 +90,10 @@ def _parser() -> argparse.ArgumentParser:
     recommend = commands.add_parser("recommend", help="recommend compatible GGUF artifacts")
     recommend.add_argument("query", nargs="?")
     recommend.add_argument("--task", default="general chat")
+    recommend.add_argument("--language")
+    recommend.add_argument(
+        "--quality-vs-speed", choices=("quality", "balanced", "speed"), default="balanced"
+    )
     recommend.add_argument("--context-length", type=int, default=2048)
     recommend.add_argument("--memory-budget-gib", type=float)
     recommend.add_argument("--disk-budget-gib", type=float)
@@ -97,6 +102,7 @@ def _parser() -> argparse.ArgumentParser:
     pull.add_argument("repo_id")
     pull.add_argument("filename")
     pull.add_argument("--id", dest="model_id", required=True)
+    pull.add_argument("--revision", required=True, help="exact reviewed immutable commit SHA")
     pull.add_argument("--destination", type=Path, default=Path("data/models"))
     pull.add_argument("--yes", action="store_true", help="confirm the reviewed download")
     pull.add_argument("--accept-gated", action="store_true")
@@ -104,7 +110,18 @@ def _parser() -> argparse.ArgumentParser:
     setup = commands.add_parser("setup", help="guided, explicit local-model onboarding")
     setup.add_argument("--query")
     setup.add_argument("--task", default="general chat")
+    setup.add_argument("--language")
+    setup.add_argument(
+        "--quality-vs-speed", choices=("quality", "balanced", "speed"), default="balanced"
+    )
     setup.add_argument("--context-length", type=int, default=2048)
+    setup.add_argument("--memory-budget-gib", type=float)
+    setup.add_argument("--disk-budget-gib", type=float)
+    setup.add_argument("--destination", type=Path, default=Path("data/models"))
+    setup.add_argument("--model-id")
+    setup.add_argument("--download", action="store_true")
+    setup.add_argument("--yes", action="store_true")
+    setup.add_argument("--non-interactive", action="store_true")
     setup.add_argument("--skip-download", action="store_true")
     setup.add_argument("--json", action="store_true", dest="as_json")
     run = commands.add_parser("run", help="run one local GGUF model through llama.cpp")
@@ -399,7 +416,10 @@ def _registry(path: Path) -> ModelRegistry:
 def _model_hub_service() -> ModelHubService:
     import psutil
 
-    return ModelHubService(available_ram=lambda: psutil.virtual_memory().available)
+    return ModelHubService(
+        available_ram=lambda: psutil.virtual_memory().available,
+        disk_free=lambda: shutil.disk_usage(Path(".")).free,
+    )
 
 
 def _hub_payload(model) -> dict[str, object]:
@@ -453,6 +473,8 @@ def _hub_command(args: argparse.Namespace, config) -> int:
         return 0
     if args.command == "pull":
         model = hub.metadata(args.repo_id)
+        if model.revision != args.revision:
+            raise ValueError("remote revision differs from the revision you reviewed")
         artifact = next((item for item in model.files if item.name == args.filename), None)
         if artifact is None:
             raise ValueError("requested artifact was not found in model metadata")
@@ -475,6 +497,8 @@ def _hub_command(args: argparse.Namespace, config) -> int:
         return 0
     preferences = ModelPreferences(
         task=args.task,
+        language=getattr(args, "language", None),
+        quality_vs_speed=getattr(args, "quality_vs_speed", "balanced"),
         context_length=args.context_length,
         memory_budget_bytes=(
             int(args.memory_budget_gib * 1024**3)
@@ -506,8 +530,64 @@ def _hub_command(args: argparse.Namespace, config) -> int:
             )
         return 0
     if args.command == "setup":
+        interactive = sys.stdin.isatty() and not args.as_json and not args.non_interactive
+        if interactive:
+            profile = inspect_hardware(Path("."), config.runtime_path)
+            print(
+                f"Detected available RAM: {profile.available_ram_bytes / 1024**3:.2f} GiB. "
+                "Press Enter to keep each shown default."
+            )
+            args.task = input(f"Task [{args.task}]: ").strip() or args.task
+            args.language = input("Preferred language [any]: ").strip() or None
+            context = input(f"Context length [{args.context_length}]: ").strip()
+            args.context_length = int(context) if context else args.context_length
+            quality = input(f"Quality/speed [{args.quality_vs_speed}]: ").strip()
+            args.quality_vs_speed = quality or args.quality_vs_speed
+            preferences = ModelPreferences(
+                task=args.task,
+                language=args.language,
+                context_length=args.context_length,
+                quality_vs_speed=args.quality_vs_speed,
+            )
+            recommendations = hub.recommend(models, preferences)
+            if not recommendations:
+                print(
+                    "No verified-compatible recommendation. You can import your own GGUF instead."
+                )
+                return 1
+            for index, item in enumerate(recommendations, start=1):
+                print(
+                    f"{index}. {item.model.repo_id}/{item.artifact.name} | license="
+                    f"{item.model.license or 'unknown'} | "
+                    f"revision={item.model.revision or 'unknown'} | "
+                    f"size={item.artifact.size_bytes or 'unknown'}"
+                )
+            choice = input("Select number, or q to cancel: ").strip().lower()
+            if choice == "q" or not choice:
+                print("Setup cancelled; no model was downloaded.")
+                return 0
+            selected = recommendations[int(choice) - 1]
+            confirmation = (
+                input("Type yes to download this exact reviewed artifact: ").strip().lower()
+            )
+            if confirmation != "yes":
+                print("Setup cancelled; no model was downloaded.")
+                return 0
+            item = hub.pull(
+                selected.model,
+                selected.artifact,
+                destination=args.destination,
+                registry=_registry(config.registry_path),
+                model_id=args.model_id or selected.artifact.name.rsplit(".", 1)[0],
+                approved=True,
+            )
+            print(
+                f"Downloaded and registered {item.model_id}. "
+                "Run `adaptive doctor` before first inference."
+            )
+            return 0
         payload = {
-            "hardware_detected": True,
+            "hardware_detected": False,
             "recommendations": [
                 {
                     "category": item.category,
@@ -521,6 +601,21 @@ def _hub_command(args: argparse.Namespace, config) -> int:
         }
         if args.skip_download:
             payload["next_step"] = "import your own GGUF with adaptive models import PATH"
+        elif args.download:
+            if not args.yes:
+                raise ValueError("noninteractive setup download requires --yes")
+            if not recommendations:
+                raise ValueError("no compatible model recommendation is available")
+            chosen = recommendations[0]
+            item = hub.pull(
+                chosen.model,
+                chosen.artifact,
+                destination=args.destination,
+                registry=_registry(config.registry_path),
+                model_id=getattr(args, "model_id", None) or chosen.artifact.name.rsplit(".", 1)[0],
+                approved=True,
+            )
+            payload.update({"downloaded": True, "model_id": item.model_id})
         print(json.dumps(payload, indent=2) if args.as_json else payload["next_step"])
         return 0
     raise ValueError(f"unsupported model hub command: {args.command}")

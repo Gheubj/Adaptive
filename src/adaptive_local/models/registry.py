@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,6 +35,8 @@ class ModelStatus:
 
 
 class ModelRegistry:
+    _write_lock = threading.Lock()
+
     def __init__(self, models: tuple[LocalModel, ...], source: Path | None = None):
         ids = [item.model_id for item in models]
         if len(ids) != len(set(ids)):
@@ -43,7 +47,8 @@ class ModelRegistry:
     @classmethod
     def load(cls, path: Path) -> ModelRegistry:
         if not path.is_file():
-            raise FileNotFoundError(f"model registry not found: {path}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('{"models": []}\n')
         payload = json.loads(path.read_text())
         models = tuple(
             LocalModel(**{**row, "path": Path(row["path"])}) for row in payload.get("models", [])
@@ -85,16 +90,22 @@ class ModelRegistry:
         """
         if self.source is None:
             raise ValueError("cannot persist a registry without a source path")
-        self._models[model.model_id] = model
-        payload = {
-            "models": [
-                {
-                    **item.__dict__,
-                    "path": str(item.path),
-                }
-                for item in self.models()
-            ]
-        }
-        temporary = self.source.with_suffix(self.source.suffix + ".tmp")
-        temporary.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
-        temporary.replace(self.source)
+        with self._write_lock:
+            if model.model_id in self._models:
+                existing = self._models[model.model_id]
+                if existing.path != model.path or existing.file_sha256 != model.file_sha256:
+                    raise ValueError(
+                        f"model_id already belongs to a different artifact: {model.model_id}"
+                    )
+                return
+            self._models[model.model_id] = model
+            payload = {
+                "models": [{**item.__dict__, "path": str(item.path)} for item in self.models()]
+            }
+            temporary = self.source.with_suffix(self.source.suffix + ".tmp")
+            with temporary.open("w") as stream:
+                json.dump(payload, stream, indent=2, sort_keys=True)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            temporary.replace(self.source)

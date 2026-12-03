@@ -201,3 +201,61 @@ def test_checksum_mismatch_does_not_register(tmp_path):
         )
     with pytest.raises(ModelNotFoundError):
         registry.resolve("bad")
+
+
+@pytest.mark.parametrize("revision", ["main", "abc123", "z" * 40])
+def test_pull_rejects_nonimmutable_revisions(tmp_path, revision):
+    hub = FakeHub()
+    registry = _registry(tmp_path)
+    model = ModelHubService(hub, disk_free=lambda: 4 * 1024**3).metadata("org/tiny")
+    model = model.__class__(**{**model.__dict__, "revision": revision})
+    with pytest.raises(HubError, match="immutable"):
+        ModelHubService(hub, disk_free=lambda: 4 * 1024**3).pull(
+            model,
+            model.files[0],
+            destination=tmp_path,
+            registry=registry,
+            model_id="x",
+            approved=True,
+        )
+
+
+def test_pull_rejects_unknown_size_and_unsafe_filename(tmp_path):
+    hub = FakeHub()
+    registry = _registry(tmp_path)
+    model = ModelHubService(hub, disk_free=lambda: 4 * 1024**3).metadata("org/tiny")
+    unknown = model.files[0].__class__("x.gguf")
+    with pytest.raises(HubError, match="size"):
+        ModelHubService(hub, disk_free=lambda: 4 * 1024**3).pull(
+            model, unknown, destination=tmp_path, registry=registry, model_id="x", approved=True
+        )
+    unsafe = model.files[0].__class__("../x.gguf", 24, hub.digest)
+    with pytest.raises(HubError, match="unsafe"):
+        ModelHubService(hub, disk_free=lambda: 4 * 1024**3).pull(
+            model, unsafe, destination=tmp_path, registry=registry, model_id="x", approved=True
+        )
+
+
+def test_first_run_registry_and_duplicate_id_are_safe(tmp_path):
+    registry = ModelRegistry.load(tmp_path / "new" / "registry.json")
+    hub = FakeHub()
+    service = ModelHubService(hub, disk_free=lambda: 4 * 1024**3)
+    model = service.metadata("org/tiny")
+    service.pull(
+        model,
+        model.files[0],
+        destination=tmp_path,
+        registry=registry,
+        model_id="tiny",
+        approved=True,
+    )
+    changed = model.__class__(**{**model.__dict__, "repo_id": "other/repo"})
+    with pytest.raises(ValueError, match="already belongs"):
+        service.pull(
+            changed,
+            changed.files[0],
+            destination=tmp_path,
+            registry=registry,
+            model_id="tiny",
+            approved=True,
+        )
