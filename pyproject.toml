@@ -41,6 +41,7 @@ exclude = [
 ]
 
 [tool.pytest.ini_options]
+pythonpath = ["tests"]
 addopts = "-q"
 testpaths = ["tests"]
 markers = ["real_local: requires a real local llama.cpp runtime and GGUF model"]

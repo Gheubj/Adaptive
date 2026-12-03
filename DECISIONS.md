@@ -98,3 +98,37 @@ full-response numeric matching and historical evidence remains immutable. A froz
 sanity suite demonstrated a working end-to-end pipeline and a strong model/suite floor effect.
 Profiles require explicit `adaptive run --profile ...`; manual settings win and rejected profiles
 remain unusable. This decision closes Phase 4 and does not authorize Phase 5.
+
+## ADR-0017: Phase 5 remains opt-in and fail-closed
+
+Decision: Resource management may observe and make in-process admission decisions only after
+explicit `--resource-management` opt-in. OS-level actions require a verified Adaptive-owned child,
+permission, a reversible bounded scope, and effective-state verification. In the current host,
+cgroup v2 is detected but no writable delegated scope exists; hardware cgroup validation remains
+blocked and Phase 5 is not complete.
+
+## ADR-0018: session-owned lifecycle with one bounded rollback
+
+Decision: `ManagedRuntimeSession` is the authoritative owner for idle unload, reload and restart of the
+runtime it owns. Adapter evidence classifies configuration changes conservatively; unknown or unsupported
+changes do not proceed, and model/context/quality-sensitive changes cannot be autonomous. A restart waits
+for a request boundary, makes one rollback attempt on failure, and enters an explicit failed state if both
+replacement and rollback fail. This avoids silent request replay, stale monitor PIDs, and unlimited restart
+loops while keeping Phase 5 scoped to in-process owned-runtime controls.
+
+## ADR-0019: accept Phase 5 software and defer the experimental gate as Phase 5R
+
+Decision: the owner explicitly accepts the completed Phase 5 software work and authorizes Phase 6
+to begin before the original Phase 5 experimental gate is satisfied. This is an execution-order
+exception only: it does not modify `MASTER_ROADMAP.md`, weaken its gate, or establish a performance
+claim. Phase 5A–5D behavioural acceptance, Phase 5E control hardening, the bounded real llama.cpp
+lifecycle smoke, and the 146 passed / 1 skipped baseline are preserved.
+
+Rationale: the available host lacks a dedicated exclusive writable delegated cgroup-v2 scope with
+the required controllers, has insufficient safe RAM/swap headroom for a bounded competing-workload
+experiment, and the project does not yet expose a runnable production A/B/C cgroup benchmark harness.
+The original requirements are moved to the explicit research milestone **Phase 5R — Resource
+Management Experimental Validation**. Resource management remains explicit opt-in; unverified
+cgroup controls remain unavailable for production execution; unmanaged inference is unchanged; and
+AutoTune remains research-only. Phase 5R must be completed before claiming validated Resource
+Manager performance or promoting unverified OS controls to production defaults.

@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import sys
+import time
 from importlib.resources import files
 from pathlib import Path
 
@@ -29,6 +30,15 @@ from adaptive_local.models import ModelRegistry
 from adaptive_local.optimization.autotune import AutoTuneController, TuneMode, TuneProfile
 from adaptive_local.optimization.autotune.cache import ProfileCache
 from adaptive_local.optimization.autotune.explanation import explain_profile
+from adaptive_local.resources.actions import ActionExecutor
+from adaptive_local.resources.admission import AdmissionController
+from adaptive_local.resources.capabilities import detect_control_capabilities
+from adaptive_local.resources.controller import ResourceController
+from adaptive_local.resources.feedback import FeedbackCoordinator
+from adaptive_local.resources.linux_controls import LinuxResourceControlBackend
+from adaptive_local.resources.monitor import ResourceMonitor, collect_snapshot
+from adaptive_local.resources.schemas import AdmissionRequest
+from adaptive_local.resources.session import ManagedRuntimeSession, RequestState, SessionRequest
 from adaptive_local.runtimes.artifacts import load_catalog
 from adaptive_local.runtimes.base import GenerationRequest
 from adaptive_local.runtimes.cache import RuntimeCache
@@ -36,6 +46,7 @@ from adaptive_local.runtimes.errors import RuntimeManagementError
 from adaptive_local.runtimes.installer import RuntimeInstaller
 from adaptive_local.runtimes.llamacpp import LlamaCppAdapter
 from adaptive_local.runtimes.manager import RuntimeManager
+from adaptive_local.runtimes.schemas import RuntimeConfig
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -47,6 +58,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", type=Path, help="path to adaptive.toml")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor", help="check local runtime readiness")
+    monitor = commands.add_parser(
+        "monitor", help="inspect local resource telemetry without control"
+    )
+    monitor.add_argument("--once", action="store_true", help="collect one bounded sample and exit")
+    monitor.add_argument("--json", action="store_true", dest="as_json")
+    monitor.add_argument("--interval", type=float, default=1.0)
     hardware = commands.add_parser("hardware", help="inspect and benchmark local hardware")
     hardware_sub = hardware.add_subparsers(dest="hardware_command", required=True)
     inspect_parser = hardware_sub.add_parser("inspect")
@@ -71,6 +88,20 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--threads", type=int)
     run.add_argument("--context-length", type=int)
     run.add_argument("--no-profile", action="store_true")
+    run.add_argument(
+        "--resource-management",
+        action="store_true",
+        help="experimental: enable only admission/FSM policy for this owned local run",
+    )
+    run.add_argument(
+        "--managed-affinity-cpus",
+        type=int,
+        nargs="+",
+        help=(
+            "experimental opt-in: restrict only Adaptive's verified llama-server child "
+            "while feedback reaches HIGH or CRITICAL; requires --resource-management"
+        ),
+    )
     run.add_argument("--profile", choices=tuple(item.value for item in TuneProfile))
     run.add_argument("--profile-cache", type=Path, default=Path(".adaptive/cache/autotune"))
     run.add_argument("--runtime", type=Path, help="explicit llama-server executable")
@@ -298,6 +329,39 @@ def _loaded(args: argparse.Namespace):
     return loaded
 
 
+def _monitor(args: argparse.Namespace) -> int:
+    if args.interval <= 0:
+        raise ValueError("--interval must be positive")
+    monitor = ResourceMonitor(interval_seconds=args.interval)
+
+    def emit(snapshot):
+        payload = snapshot.model_dump(mode="json")
+        payload["resource_management"] = {
+            "status": "monitoring_only",
+            "detail": "This standalone monitor cannot observe another Adaptive run.",
+            "capabilities": [
+                item.model_dump(mode="json") for item in detect_control_capabilities()
+            ],
+        }
+        if args.as_json:
+            print(json.dumps(payload))
+        else:
+            print(
+                f"available_ram_bytes={snapshot.available_ram_bytes.value} control=monitoring_only"
+            )
+
+    try:
+        if args.once:
+            emit(monitor.sample_once())
+        else:
+            while True:
+                emit(monitor.sample_once())
+                time.sleep(args.interval)
+    except KeyboardInterrupt:
+        return 130
+    return 0
+
+
 def _registry(path: Path) -> ModelRegistry:
     return ModelRegistry.load(path)
 
@@ -316,6 +380,7 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
     if not model.path.is_file():
         raise FileNotFoundError(f"model file not found: {model.path}")
     requested_runtime = args.runtime or config.runtime_path
+    monitor: ResourceMonitor | None = None
     try:
         runtime_path = RuntimeManager(args.runtime_cache).resolve(requested_runtime)
     except Exception as error:
@@ -354,6 +419,49 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
             f"need at least {(model.path.stat().st_size + reserve) / 1024**3:.2f} GiB, "
             f"available {hardware.available_ram_bytes / 1024**3:.2f} GiB"
         )
+    managed_affinity_cpus = tuple(getattr(args, "managed_affinity_cpus", ()) or ())
+    if managed_affinity_cpus and not args.resource_management:
+        raise ValueError("--managed-affinity-cpus requires --resource-management")
+    policy = config.resource_policy.model_copy(update={"enabled": args.resource_management})
+    admission = AdmissionController(policy)
+    if policy.enabled:
+        estimate = LlamaCppAdapter(
+            runtime_path,
+            threads=requested_threads,
+            context_length=requested_context,
+        ).estimate_memory(
+            RuntimeConfig(
+                model_id=model.model_id,
+                model_path=model.path,
+                cpu_threads=requested_threads,
+                context_size=requested_context,
+                startup_timeout=config.load_timeout_seconds,
+                request_timeout=args.timeout or config.timeout_seconds,
+            )
+        )
+        if estimate.maximum_bytes is None:
+            raise InsufficientResourcesError(
+                f"resource policy deferred: runtime memory estimate is unknown ({estimate.source})"
+            )
+        snapshot = collect_snapshot()
+        controller = ResourceController(policy)
+        event = controller.observe(snapshot)
+        decision = admission.decide(
+            AdmissionRequest(
+                request_id="local-run",
+                estimated_memory_bytes=estimate.maximum_bytes,
+            ),
+            available_bytes=snapshot.available_ram_bytes.value,
+            pressure=controller.classify(snapshot),
+            active_requests=0,
+            pending_requests=0,
+        )
+        if decision.status.value != "accept":
+            raise InsufficientResourcesError(
+                f"resource policy {decision.status.value}: {decision.reason}"
+            )
+        if event:
+            print(f"adaptive: resource state={event.current_state.value}", file=sys.stderr)
     request = GenerationRequest(
         prompt=args.prompt,
         max_tokens=args.max_tokens,
@@ -361,37 +469,134 @@ def _run(args: argparse.Namespace, config, config_source: Path | None = None) ->
         seed=args.seed,
         timeout_seconds=args.timeout or config.timeout_seconds,
     )
-    with LlamaCppAdapter(
-        runtime_path,
-        threads=requested_threads,
-        threads_batch=profile.selected.threads_batch if profile else None,
-        context_length=requested_context,
-        batch_size=profile.selected.batch_size if profile else None,
-        microbatch_size=profile.selected.microbatch_size if profile else None,
-        mmap=profile.selected.mmap if profile else None,
-        load_timeout_seconds=config.load_timeout_seconds,
-    ) as runtime:
-        runtime.load(model)
-        if args.stream:
-            for piece in runtime.stream(request):
-                print(piece, end="", flush=True)
-            print()
-        else:
-            result = runtime.generate(request)
-            print(result.text)
-            print(
-                json.dumps(
-                    {
-                        "model": model.model_id,
-                        "elapsed_seconds": result.elapsed_seconds,
-                        "prompt_tokens": result.prompt_tokens,
-                        "generated_tokens": result.generated_tokens,
-                        "tokens_per_second": result.tokens_per_second,
-                    },
-                    indent=2,
-                ),
-                file=sys.stderr,
-            )
+    if policy.enabled and args.stream:
+        raise ValueError("streaming is not yet supported with managed resource sessions")
+    try:
+        with LlamaCppAdapter(
+            runtime_path,
+            threads=requested_threads,
+            threads_batch=profile.selected.threads_batch if profile else None,
+            context_length=requested_context,
+            batch_size=profile.selected.batch_size if profile else None,
+            microbatch_size=profile.selected.microbatch_size if profile else None,
+            mmap=profile.selected.mmap if profile else None,
+            load_timeout_seconds=config.load_timeout_seconds,
+        ) as runtime:
+            runtime.load(model)
+            session: ManagedRuntimeSession | None = None
+            executor: ActionExecutor | None = None
+            coordinator: FeedbackCoordinator | None = None
+            if policy.enabled and runtime.process and isinstance(runtime.process.pid, int):
+                session = ManagedRuntimeSession(
+                    runtime,
+                    model,
+                    policy,
+                    available_bytes=snapshot.available_ram_bytes.value or 0,
+                )
+                session.start()
+                if managed_affinity_cpus:
+                    identity = runtime.owned_process_identity()
+                    if identity is None:
+                        raise RuntimeError(
+                            "managed affinity requires a verified Adaptive-owned llama-server child"
+                        )
+                    registry, _owned = identity
+
+                    def owned_runtime_provider(adapter):
+                        evidence = adapter.owned_process_identity()
+                        return evidence[1] if evidence is not None else None
+
+                    session.configure_owned_os_controls(
+                        LinuxResourceControlBackend(registry),
+                        owned_runtime_provider,
+                        affinity_cpu_ids=managed_affinity_cpus,
+                    )
+                executor = ActionExecutor(session)
+                coordinator = FeedbackCoordinator(controller, executor, session)
+                # Initial preflight may already have placed the controller in a restrictive state.
+                coordinator.observe(snapshot)
+                coordinator.start_watchdog()
+
+                def feedback(resource_snapshot):
+                    coordinator.observe(resource_snapshot)
+
+                def monitor_failed(error: str) -> None:
+                    session.update_telemetry(None, healthy=False)
+                    print(
+                        f"adaptive: resource monitor failed; new work rejected: {error}",
+                        file=sys.stderr,
+                    )
+
+                monitor = ResourceMonitor(
+                    interval_seconds=policy.sampling_interval_seconds,
+                    history_size=policy.history_size,
+                    runtime_pid=runtime.process.pid,
+                    on_snapshot=feedback,
+                    on_error=monitor_failed,
+                )
+                rebind_monitor = getattr(monitor, "rebind_runtime_pid", None)
+                if callable(rebind_monitor):
+                    session.set_runtime_rebind_callback(rebind_monitor)
+                monitor.start()
+            if policy.enabled and session is None:
+                raise RuntimeError(
+                    "managed resource execution requires a running local runtime process; "
+                    "refusing unmanaged fallback"
+                )
+            if policy.enabled and session:
+                submitted = session.submit(
+                    SessionRequest(
+                        request_id="local-run",
+                        generation=request,
+                        estimated_memory_bytes=estimate.maximum_bytes,
+                        deadline_monotonic=time.monotonic() + request.timeout_seconds,
+                    )
+                )
+                if submitted not in {RequestState.ADMITTED, RequestState.DEFERRED}:
+                    raise InsufficientResourcesError(f"session admission: {submitted.value}")
+                while True:
+                    current = session.status("local-run")
+                    if current and current.state in {
+                        RequestState.COMPLETED,
+                        RequestState.FAILED,
+                        RequestState.CANCELLED,
+                        RequestState.REJECTED,
+                        RequestState.TIMED_OUT,
+                    }:
+                        break
+                    time.sleep(0.01)
+                if current is None or current.state != RequestState.COMPLETED or not current.result:
+                    raise RuntimeError(current.error if current else "managed request lost")
+                result = current.result
+                print(result.text)
+            elif args.stream:
+                for piece in runtime.stream(request):
+                    print(piece, end="", flush=True)
+                print()
+            else:
+                result = runtime.generate(request)
+                print(result.text)
+                print(
+                    json.dumps(
+                        {
+                            "model": model.model_id,
+                            "elapsed_seconds": result.elapsed_seconds,
+                            "prompt_tokens": result.prompt_tokens,
+                            "generated_tokens": result.generated_tokens,
+                            "tokens_per_second": result.tokens_per_second,
+                        },
+                        indent=2,
+                    ),
+                    file=sys.stderr,
+                )
+    finally:
+        if monitor:
+            monitor.stop()
+        if "coordinator" in locals() and coordinator:
+            coordinator.shutdown()
+        if "session" in locals() and session:
+            session.shutdown()
+        admission.release("local-run")
     return 0
 
 
@@ -535,6 +740,8 @@ def main(argv: list[str] | None = None) -> int:
         for item in checks:
             print(f"{item.status:4} {item.name}: {item.detail}")
         return 1 if any(item.status == "FAIL" for item in checks) else 0
+    if args.command == "monitor":
+        return _monitor(args)
     if args.command == "hardware":
         if args.hardware_command == "inspect":
             profile = inspect_hardware(Path("."), config.runtime_path, refresh=args.refresh)

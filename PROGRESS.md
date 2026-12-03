@@ -1,7 +1,7 @@
 # Adaptive Progress
 
-Current completed phase: **Phase 4 — Automatic Inference Tuning research closure**
-Status: **GO / RESEARCH NO-GO — infrastructure accepted; acceleration hypothesis not confirmed**
+Current completed phase: **Phase 5 — Adaptive Resource Management software closure**
+Status: **SOFTWARE ACCEPTED / EXPERIMENTAL VALIDATION DEFERRED**
 
 | Phase | Name | Status |
 |---:|---|---|
@@ -10,8 +10,8 @@ Status: **GO / RESEARCH NO-GO — infrastructure accepted; acceleration hypothes
 | 2 | Benchmark Engine | GO |
 | 3 | Runtime Management | GO |
 | 4 | Automatic Inference Tuning | GO / RESEARCH NO-GO |
-| 5 | Adaptive Resource Management | NOT STARTED |
-| 6 | Model Hub & Hugging Face | NOT STARTED |
+| 5 | Adaptive Resource Management | SOFTWARE ACCEPTED / EXPERIMENTAL VALIDATION DEFERRED (Phase 5R) |
+| 6 | Model Hub & Hugging Face | AUTHORIZED — NOT STARTED |
 | 7 | Multi-Runtime Intelligence | NOT STARTED |
 | 8 | Heterogeneous Computing | NOT STARTED |
 | 9 | Multi-GPU Optimization | NOT STARTED |
@@ -42,4 +42,12 @@ failed independent validation (0.990x, 95% CI 0.975–1.058), so the default was
 A pre-registered final validation of two long workloads on Qwen and SmolLM2 accepted 0/4
 hypotheses. The owner accepted the technically complete and safety-preserving infrastructure while
 closing the acceleration hypothesis as unconfirmed. AutoTune is research-only, never activates in
-ordinary `adaptive run`, and requires explicit profile opt-in. Phase 5 has not started.
+ordinary `adaptive run`, and requires explicit profile opt-in. Phase 5A–5E software acceptance is
+complete: it includes deterministic admission/FSM/session/lifecycle acceptance, explicit
+ownership-scoped controls, and a bounded real llama.cpp load → generate → unload → reload → generate
+lifecycle smoke using an existing local model. The full experimental resource-manager gate is
+deliberately deferred as **Phase 5R**: the host did not provide a dedicated delegated cgroup-v2 scope,
+safe memory/swap headroom, or a runnable production A/B/C cgroup benchmark harness. This is not a
+Phase 5 performance GO and makes no desktop-latency, throughput, memory-saving, or OS-control-default
+claim. The owner explicitly authorized proceeding to Phase 6 while preserving all original Phase 5
+criteria; see ADR-0019 and `docs/ROADMAP_ADDENDUM.md`.

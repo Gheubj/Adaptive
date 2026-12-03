@@ -1,9 +1,15 @@
+import subprocess
 from unittest.mock import Mock
 
 import pytest
 
-from adaptive_local.errors import InferenceTimeoutError, RuntimeCrashedError
+from adaptive_local.errors import (
+    InferenceTimeoutError,
+    RuntimeCrashedError,
+    RuntimeUnavailableError,
+)
 from adaptive_local.models import LocalModel
+from adaptive_local.resources.ownership import OwnedProcess
 from adaptive_local.runtimes.base import GenerationRequest
 from adaptive_local.runtimes.llamacpp import LlamaCppAdapter
 from adaptive_local.runtimes.schemas import LifecycleState
@@ -44,10 +50,23 @@ def setup_runtime(tmp_path):
     return LlamaCppAdapter(executable), LocalModel("model", model_path)
 
 
+def mock_owned_process(monkeypatch):
+    owned = OwnedProcess(pid=12345, create_time=1.0, process_group_id=None)
+    monkeypatch.setattr(
+        "adaptive_local.resources.ownership.OwnedProcessRegistry.register",
+        lambda _self, _process: owned,
+    )
+    monkeypatch.setattr(
+        "adaptive_local.resources.ownership.OwnedProcessRegistry.validate",
+        lambda _self, _owned: True,
+    )
+
+
 def test_runtime_validate_metadata_and_generate(tmp_path, monkeypatch):
     runtime, model = setup_runtime(tmp_path)
     process = Mock()
     process.poll.return_value = None
+    mock_owned_process(monkeypatch)
     monkeypatch.setattr("subprocess.Popen", lambda *args, **kwargs: process)
     monkeypatch.setattr(
         "adaptive_local.runtimes.llamacpp.adapter._free_loopback_port", lambda: 18080
@@ -68,6 +87,7 @@ def test_runtime_reports_crash_during_load(tmp_path, monkeypatch):
     runtime, model = setup_runtime(tmp_path)
     process = Mock()
     process.poll.return_value = 2
+    mock_owned_process(monkeypatch)
     process.stderr.read.return_value = "bad model"
     monkeypatch.setattr("subprocess.Popen", lambda *args, **kwargs: process)
     monkeypatch.setattr(
@@ -82,6 +102,7 @@ def test_runtime_load_timeout_cleans_up(tmp_path, monkeypatch):
     runtime.load_timeout_seconds = 0.001
     process = Mock()
     process.poll.return_value = None
+    mock_owned_process(monkeypatch)
     monkeypatch.setattr("subprocess.Popen", lambda *args, **kwargs: process)
     monkeypatch.setattr(
         "adaptive_local.runtimes.llamacpp.adapter._free_loopback_port", lambda: 18080
@@ -96,6 +117,47 @@ def test_runtime_load_timeout_cleans_up(tmp_path, monkeypatch):
     with pytest.raises(InferenceTimeoutError):
         runtime.load(model)
     process.terminate.assert_called_once()
+
+
+def test_registration_failure_cleans_direct_child_handle(tmp_path, monkeypatch):
+    runtime, model = setup_runtime(tmp_path)
+    process = Mock()
+    process.poll.return_value = None
+    monkeypatch.setattr("subprocess.Popen", lambda *args, **kwargs: process)
+    monkeypatch.setattr(
+        "adaptive_local.runtimes.llamacpp.adapter._free_loopback_port", lambda: 18080
+    )
+    monkeypatch.setattr(
+        "adaptive_local.resources.ownership.OwnedProcessRegistry.register",
+        lambda _self, _process: (_ for _ in ()).throw(ValueError("identity unavailable")),
+    )
+    with pytest.raises(RuntimeUnavailableError, match="could not establish"):
+        runtime.load(model)
+    process.terminate.assert_called_once()
+    process.wait.assert_called_once_with(timeout=5)
+
+
+def test_registration_failure_keeps_direct_handle_on_cleanup_timeout(tmp_path, monkeypatch):
+    runtime, model = setup_runtime(tmp_path)
+    process = Mock()
+    process.poll.return_value = None
+    process.wait.side_effect = subprocess.TimeoutExpired("llama-server", 5)
+    monkeypatch.setattr("subprocess.Popen", lambda *args, **kwargs: process)
+    monkeypatch.setattr(
+        "adaptive_local.runtimes.llamacpp.adapter._free_loopback_port", lambda: 18080
+    )
+    monkeypatch.setattr(
+        "adaptive_local.resources.ownership.OwnedProcessRegistry.register",
+        lambda _self, _process: (_ for _ in ()).throw(ValueError("identity unavailable")),
+    )
+    with pytest.raises(RuntimeUnavailableError, match="cleanup incomplete"):
+        runtime.load(model)
+    assert runtime.process is process
+    assert runtime._registration_cleanup_error is not None
+    process.wait.side_effect = None
+    runtime.unload()
+    assert runtime.process is None
+    assert process.terminate.call_count == 2
 
 
 def test_runtime_unload_recovers_after_unexpected_process_exit(tmp_path):

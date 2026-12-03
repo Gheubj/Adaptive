@@ -17,8 +17,8 @@ also vary substantially between machines and workloads.
 
 Today, Adaptive provides hardware inspection, local GGUF execution, reproducible benchmarking,
 runtime management, and experimental configuration search. Model recommendation, multiple
-inference engines, GPU acceleration, multi-GPU execution, resource scheduling, and model downloads
-are roadmap work, not current features.
+inference engines, GPU acceleration, multi-GPU execution, and model downloads are roadmap work,
+not current features. Resource observation and conservative local admission are experimental.
 
 ## Current capabilities
 
@@ -31,6 +31,8 @@ are roadmap work, not current features.
   quality evaluation, uncertainty summaries, and configuration comparison.
 - Experimental AutoTune search with heuristic, random, Optuna TPE, successive-halving, Pareto, and
   independent-validation infrastructure.
+- Experimental local resource observation, PSI provenance, admission/reservation accounting, and
+  owned-process safety boundaries. It is not a validated performance optimizer.
 
 ## Installation from source
 
@@ -56,12 +58,32 @@ downloads a model automatically.
 ```bash
 adaptive doctor
 adaptive hardware inspect
+adaptive monitor --once --json
 adaptive runtime list
 adaptive runtime inspect
 adaptive runtime install --artifact llamacpp-a300a9c-linux-x86_64-cpu-local
 adaptive run /path/to/model.gguf --prompt "Reply with exactly: ok" --max-tokens 8
 adaptive run /path/to/model.gguf --prompt "Explain recursion briefly." --stream
 ```
+
+Resource management is explicitly opt-in. The normal opt-in path adds admission and lifecycle
+protection without changing unrelated processes:
+
+```bash
+adaptive run /path/to/model.gguf --prompt "Reply with exactly: ok" --resource-management
+```
+
+An additional experimental affinity path requires both explicit flags and a verified Adaptive-owned
+llama.cpp child; it is not enabled by default and has no validated performance claim:
+
+```bash
+adaptive run /path/to/model.gguf --prompt "Reply with exactly: ok" \
+  --resource-management --managed-affinity-cpus 0 1
+```
+
+Unverified cgroup controls are unavailable for production execution. Resource management does not
+alter global settings or another application's process. Its hardware performance validation is
+deferred to Phase 5R; read the exact limits in [RESOURCE_MANAGER_SPEC.md](docs/RESOURCE_MANAGER_SPEC.md).
 
 `runtime install` prints a plan and requires explicit approval. The checked-in local-build runtime
 record has no downloadable URL, so users must supply a reviewed archive or an existing
@@ -137,7 +159,7 @@ distributed inference. Those components are not implemented yet.
 |---|---|
 | Foundation, Hardware Intelligence, Benchmark Engine, Runtime Management | Completed |
 | AutoTune | Experimental — research no-go for confirmed speedup |
-| Adaptive Resource Management | Next, not started |
+| Adaptive Resource Management | Software accepted; experimental validation deferred to Phase 5R; no performance claim |
 | Model Hub, Multi-Runtime, Heterogeneous Computing, Multi-GPU | Planned |
 | Advanced Decoding, Memory Optimization, Quantization | Planned |
 | Custom GPU Kernels, Native Runtime, Distributed Inference | Planned |

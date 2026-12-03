@@ -33,6 +33,7 @@ from adaptive_local.runtimes.schemas import (
     LifecycleState,
     RuntimeArtifactManifest,
     RuntimeConfig,
+    RuntimeConfigurationChange,
 )
 
 
@@ -106,6 +107,60 @@ def test_runtime_configuration_and_unsupported_update(tmp_path: Path) -> None:
     assert adapter.estimate_memory(config).confidence == "low"
     with pytest.raises(UnsupportedOperationError):
         adapter.update_resources(cpu_threads=2)
+
+
+def test_llama_configuration_change_classification_is_capability_based(tmp_path: Path) -> None:
+    executable = tmp_path / "llama-server"
+    executable.write_text("x")
+    executable.chmod(0o755)
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"GGUF")
+    adapter = LlamaCppAdapter(executable)
+    current = RuntimeConfig(
+        model_id="model",
+        model_path=model,
+        cpu_threads=4,
+        context_size=2048,
+    )
+
+    assert adapter.classify_configuration_change(current, current).change == (
+        RuntimeConfigurationChange.LIVE_SUPPORTED
+    )
+    assert (
+        adapter.classify_configuration_change(
+            current, current.model_copy(update={"request_timeout": 30})
+        ).change
+        == RuntimeConfigurationChange.LIVE_SUPPORTED
+    )
+
+    threads = adapter.classify_configuration_change(
+        current, current.model_copy(update={"cpu_threads": 2})
+    )
+    assert threads.change == RuntimeConfigurationChange.RESTART_REQUIRED
+    assert not threads.requires_explicit_authorization
+
+    context = adapter.classify_configuration_change(
+        current, current.model_copy(update={"context_size": 4096})
+    )
+    assert context.change == RuntimeConfigurationChange.RESTART_REQUIRED
+    assert context.requires_explicit_authorization
+
+
+def test_llama_configuration_change_rejects_unsupported_candidate(tmp_path: Path) -> None:
+    executable = tmp_path / "llama-server"
+    executable.write_text("x")
+    executable.chmod(0o755)
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"GGUF")
+    adapter = LlamaCppAdapter(executable)
+    current = RuntimeConfig(model_id="model", model_path=model, cpu_threads=4)
+
+    result = adapter.classify_configuration_change(
+        current, current.model_copy(update={"flash_attention": True})
+    )
+
+    assert result.change == RuntimeConfigurationChange.UNSUPPORTED
+    assert result.changed_fields == ("flash_attention",)
 
 
 def test_bounded_gguf_header_validation(tmp_path: Path) -> None:

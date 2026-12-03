@@ -21,6 +21,7 @@ from adaptive_local.errors import (
     UnsupportedCapabilityError,
 )
 from adaptive_local.models import LocalModel
+from adaptive_local.resources.ownership import OwnedProcess, OwnedProcessRegistry
 from adaptive_local.runtimes.artifacts import sha256_file
 from adaptive_local.runtimes.base import (
     GenerationRequest,
@@ -42,6 +43,8 @@ from adaptive_local.runtimes.schemas import (
     MemoryEstimate,
     RuntimeCapability,
     RuntimeConfig,
+    RuntimeConfigurationChange,
+    RuntimeConfigurationChangeAssessment,
     SupportStatus,
     ValidatedRuntimeConfig,
 )
@@ -88,6 +91,9 @@ class LlamaCppAdapter(RuntimeAdapter):
         self._cancel = threading.Event()
         self._stderr = None
         self._effective_configuration: dict[str, object] | None = None
+        self._owned_process: OwnedProcess | None = None
+        self._owned_registry = OwnedProcessRegistry()
+        self._registration_cleanup_error: str | None = None
 
     def detect_capabilities(self) -> tuple[RuntimeCapability, ...]:
         status = SupportStatus.DETECTED if self.available() else SupportStatus.UNSUPPORTED
@@ -107,6 +113,12 @@ class LlamaCppAdapter(RuntimeAdapter):
                 limitation="llama-server requires restart for Phase 3 parameters",
             ),
         )
+
+    def owned_process_identity(self) -> tuple[OwnedProcessRegistry, OwnedProcess] | None:
+        """Return verified ownership evidence for opt-in process-local controls."""
+        if self._owned_process is None or not self._owned_registry.validate(self._owned_process):
+            return None
+        return self._owned_registry, self._owned_process
 
     def validate_configuration(self, config: RuntimeConfig) -> ValidatedRuntimeConfig:
         unsupported = []
@@ -141,6 +153,58 @@ class LlamaCppAdapter(RuntimeAdapter):
             if unsupported
             else (),
             valid=not unsupported,
+        )
+
+    def classify_configuration_change(
+        self, current: RuntimeConfig, candidate: RuntimeConfig
+    ) -> RuntimeConfigurationChangeAssessment:
+        """Describe llama-server's verified, process-scoped configuration limits."""
+        changed = tuple(
+            name
+            for name in RuntimeConfig.model_fields
+            if getattr(current, name) != getattr(candidate, name)
+        )
+        if not changed:
+            return RuntimeConfigurationChangeAssessment(
+                change=RuntimeConfigurationChange.LIVE_SUPPORTED,
+                reason="candidate matches the current effective configuration",
+            )
+
+        try:
+            validated = self.validate_configuration(candidate)
+        except InvalidRuntimeConfigurationError as error:
+            return RuntimeConfigurationChangeAssessment(
+                change=RuntimeConfigurationChange.UNSUPPORTED,
+                changed_fields=changed,
+                reason=str(error),
+            )
+        if not validated.valid:
+            return RuntimeConfigurationChangeAssessment(
+                change=RuntimeConfigurationChange.UNSUPPORTED,
+                changed_fields=changed,
+                reason="candidate contains unsupported llama.cpp parameters: "
+                + ", ".join(validated.unsupported_parameters),
+            )
+
+        live_fields = {"startup_timeout", "request_timeout"}
+        quality_or_identity_fields = {
+            "model_id",
+            "model_path",
+            "artifact_id",
+            "context_size",
+            "seed",
+        }
+        if set(changed).issubset(live_fields):
+            return RuntimeConfigurationChangeAssessment(
+                change=RuntimeConfigurationChange.LIVE_SUPPORTED,
+                changed_fields=changed,
+                reason="client-side timeout controls do not change the running llama-server",
+            )
+        return RuntimeConfigurationChangeAssessment(
+            change=RuntimeConfigurationChange.RESTART_REQUIRED,
+            changed_fields=changed,
+            requires_explicit_authorization=bool(set(changed) & quality_or_identity_fields),
+            reason="llama-server applies runtime resource and model settings at process startup",
         )
 
     def estimate_memory(self, config: RuntimeConfig) -> MemoryEstimate:
@@ -229,6 +293,26 @@ class LlamaCppAdapter(RuntimeAdapter):
             text=True,
             start_new_session=True,
         )
+        try:
+            self._owned_process = self._owned_registry.register(self.process)
+        except Exception as error:
+            # This is still the exact Popen handle created above. Do not route cleanup through
+            # ownership checks that cannot succeed; terminate only this direct child handle.
+            try:
+                self.process.terminate()
+                self.process.wait(timeout=5)
+            except (OSError, subprocess.SubprocessError) as cleanup_error:
+                self._registration_cleanup_error = (
+                    f"{cleanup_error.__class__.__name__}: {cleanup_error}"
+                )
+                # Keep the direct child handle: losing it would prevent a bounded later cleanup.
+                self.lifecycle.transition(LifecycleState.FAILED)
+                raise RuntimeUnavailableError(
+                    "could not establish owned runtime identity; direct-child cleanup incomplete"
+                ) from error
+            self.process = None
+            self.lifecycle.transition(LifecycleState.FAILED)
+            raise RuntimeUnavailableError("could not establish owned runtime identity") from error
         self.model = model
         deadline = time.monotonic() + self.load_timeout_seconds
         while time.monotonic() < deadline:
@@ -389,8 +473,11 @@ class LlamaCppAdapter(RuntimeAdapter):
     def update_resources(self, **_changes: object) -> None:
         raise UnsupportedOperationError("llama.cpp resource changes require restart")
 
-    @staticmethod
-    def _signal_owned(process: subprocess.Popen[str], requested_signal: signal.Signals) -> None:
+    def _signal_owned(
+        self, process: subprocess.Popen[str], requested_signal: signal.Signals
+    ) -> None:
+        if self._owned_process is None or not self._owned_registry.validate(self._owned_process):
+            raise RuntimeUnavailableError("refusing to signal an unverified process")
         if isinstance(process.pid, int):
             os.killpg(process.pid, requested_signal)
         elif requested_signal == signal.SIGTERM:
@@ -453,11 +540,19 @@ class LlamaCppAdapter(RuntimeAdapter):
         if process and process.poll() is None:
             if self.lifecycle.state not in {LifecycleState.STOPPING, LifecycleState.CANCELLING}:
                 self.lifecycle.transition(LifecycleState.STOPPING)
-            self._signal_owned(process, signal.SIGTERM)
+            # A registration failure retains only the exact direct Popen child.  It is
+            # safe to retry bounded direct-child cleanup, but never to signal by PID.
+            if self._owned_process is None and self._registration_cleanup_error:
+                process.terminate()
+            else:
+                self._signal_owned(process, signal.SIGTERM)
             try:
                 process.wait(10)
             except subprocess.TimeoutExpired:
-                self._signal_owned(process, signal.SIGKILL)
+                if self._owned_process is None and self._registration_cleanup_error:
+                    process.kill()
+                else:
+                    self._signal_owned(process, signal.SIGKILL)
                 process.wait(5)
         elif process and self.lifecycle.state not in {
             LifecycleState.FAILED,
@@ -466,6 +561,9 @@ class LlamaCppAdapter(RuntimeAdapter):
         }:
             self.lifecycle.transition(LifecycleState.FAILED)
         self.process = None
+        if self._owned_process is not None:
+            self._owned_registry.forget(self._owned_process)
+            self._owned_process = None
         self.model = None
         self.port = None
         if self._stderr:
