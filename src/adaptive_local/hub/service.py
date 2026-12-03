@@ -184,17 +184,25 @@ class ModelHubService:
             )
         card_data = self._value(info, "cardData", {}) or {}
         tags = tuple(str(item).lower() for item in (self._value(info, "tags", ()) or ()))
-        tasks = tuple(
-            item
-            for item in tags
-            if item in {"text-generation", "text2text-generation", "summarization", "translation"}
+        task_markers = (
+            "text-generation",
+            "text2text-generation",
+            "summarization",
+            "translation",
+            "code",
+            "coding",
+            "math",
+            "mathematics",
+            "reasoning",
         )
+        tasks = tuple(item for item in tags if any(marker in item for marker in task_markers))
+        architecture = self._value(card_data, "model_type") or self._value(info, "pipeline_tag")
         return HubModel(
             repo_id=str(self._value(info, "id", repo_id)),
             revision=self._value(info, "sha"),
             files=tuple(files),
             tasks=tasks,
-            architecture=self._value(card_data, "base_model") or self._value(info, "pipeline_tag"),
+            architecture=architecture,
             license=self._value(card_data, "license"),
             gated=bool(self._value(info, "gated"))
             if self._value(info, "gated") is not None
@@ -223,7 +231,11 @@ class ModelHubService:
                 None,
                 ("unverified compatibility",),
             )
-        if model.architecture and model.architecture not in {"text-generation", "unknown"}:
+        if model.architecture and model.architecture not in {
+            "text-generation",
+            "text2text-generation",
+            "unknown",
+        }:
             return Compatibility(
                 "incompatible", "unsupported architecture for llama.cpp", None, None
             )
@@ -287,11 +299,14 @@ class ModelHubService:
         candidates.sort(key=lambda row: (row[0], row[1], row[2], row[3].repo_id))
         if not candidates:
             return ()
+        speed_order = sorted(candidates, key=lambda row: row[2])
+        quality_order = sorted(candidates, key=lambda row: (row[0], row[1], row[3].repo_id))
+        primary = quality_order[0] if preferences.quality_vs_speed == "quality" else speed_order[0]
         ordered = {
-            "best_quality": candidates[0],
+            "recommended": primary,
             "balanced": candidates[len(candidates) // 2],
-            "fast": candidates[0],
-            "lightweight": candidates[0],
+            "fast": speed_order[0],
+            "lightweight": speed_order[0],
         }
         used: set[tuple[str, str]] = set()
         result = []

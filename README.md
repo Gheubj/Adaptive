@@ -16,7 +16,7 @@ whether a change actually helps without making the rest of the computer unrespon
 also vary substantially between machines and workloads.
 
 Today, Adaptive provides hardware inspection, local GGUF execution, reproducible benchmarking,
-runtime management, experimental configuration search, and an in-progress safe Model Hub workflow.
+runtime management, experimental configuration search, and a safe Model Hub workflow.
 The Model Hub discovers Hugging Face metadata and can explicitly acquire compatible GGUF artifacts;
 it does not execute repository code, download anything automatically, or claim model performance.
 Multiple inference engines, GPU acceleration, and multi-GPU execution remain roadmap work.
@@ -70,7 +70,7 @@ adaptive run /path/to/model.gguf --prompt "Explain recursion briefly." --stream
 adaptive search "GGUF" --limit 10
 adaptive recommend "GGUF" --task "general chat"
 # Review repository, license, revision, filename, and size first; then:
-adaptive pull OWNER/REPOSITORY FILE.gguf --id local-model --yes
+adaptive pull OWNER/REPOSITORY FILE.gguf --id local-model --revision FULL_COMMIT_SHA --yes
 adaptive models import /path/to/model.gguf
 ```
 
