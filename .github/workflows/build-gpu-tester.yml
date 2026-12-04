@@ -40,13 +40,30 @@ jobs:
           Get-Reviewed 'https://github.com/ggml-org/llama.cpp/releases/download/b12758/cudart-llama-bin-win-cuda-12.4-x64.zip' "$env:RUNNER_TEMP/cudart12.zip" '8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6' 391443627
           Get-Reviewed 'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf' "$root/model/qwen2.5-0.5b-instruct-q4_k_m.gguf" '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db' 491400032
           Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.12.3/python-3.12.3-embed-amd64.zip' -OutFile "$env:RUNNER_TEMP/python.zip"
+          Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.12.3/python-3.12.3-embed-amd64.zip.sig' -OutFile "$env:RUNNER_TEMP/python.zip.sig"
+          Invoke-WebRequest -Uri 'https://www.python.org/static/files/pubkeys.txt' -OutFile "$env:RUNNER_TEMP/python-release-keys.txt"
+          gpg --batch --import "$env:RUNNER_TEMP/python-release-keys.txt"
+          gpg --batch --verify "$env:RUNNER_TEMP/python.zip.sig" "$env:RUNNER_TEMP/python.zip"
           Expand-Archive "$env:RUNNER_TEMP/python.zip" "$root/runtime/python"
           "python312.zip`n.`nLib/site-packages`napp`nimport site" | Set-Content "$root/runtime/python/python312._pth"
           Expand-Archive "$env:RUNNER_TEMP/llama13.zip" "$root/runtime/cuda13"; Expand-Archive "$env:RUNNER_TEMP/cudart13.zip" "$root/runtime/cuda13"; Expand-Archive "$env:RUNNER_TEMP/llama12.zip" "$root/runtime/cuda12"; Expand-Archive "$env:RUNNER_TEMP/cudart12.zip" "$root/runtime/cuda12"
-          python -m pip install --target "$root/runtime/python/Lib/site-packages" -r tester/requirements-portable-windows.txt work/dist/*.whl
+          $wheel = Get-ChildItem work/dist -Filter '*.whl' | Select-Object -First 1
+          if ($null -eq $wheel) { throw 'Adaptive wheel was not built' }
+          python -m pip install --target "$root/runtime/python/Lib/site-packages" -r tester/requirements-portable-windows.txt $wheel.FullName
           Copy-Item tester/windows "$root/windows" -Recurse; Copy-Item scripts/run_phase8_placement_validation.py "$root/app"; Copy-Item tester/artifacts.manifest.json "$root"
           Compress-Archive -Path $root -DestinationPath work/Adaptive-GPU-Tester-Windows.zip
           Get-FileHash work/Adaptive-GPU-Tester-Windows.zip -Algorithm SHA256 | Format-List | Out-File work/SHA256.txt
+      - name: Validate portable archive without CUDA hardware
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $probe = Join-Path $env:RUNNER_TEMP 'Тестер с пробелом'
+          Expand-Archive work/Adaptive-GPU-Tester-Windows.zip $probe
+          $tester = Join-Path $probe 'Adaptive-GPU-Tester-Windows'
+          & "$tester/runtime/python/python.exe" -c "import adaptive_local; print(adaptive_local.__version__)"
+          cmd /c "echo ДА| \"$tester/windows/Start-Test.bat\""
+          if ($LASTEXITCODE -ne 2) { throw "expected safe no-GPU diagnostic exit 2; got $LASTEXITCODE" }
+          if (-not (Test-Path "$tester/Adaptive-Results.zip")) { throw 'missing sanitized diagnostic archive' }
       - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
         with:
           name: Adaptive-GPU-Tester-Windows

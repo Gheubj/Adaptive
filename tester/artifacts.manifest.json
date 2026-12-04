@@ -4,15 +4,17 @@
   "artifacts": [
     {
       "id": "python-embedded-windows-x86_64",
-      "approval_status": "pending_owner_approval",
-      "url": null,
+      "approval_status": "approved",
+      "url": "https://www.python.org/ftp/python/3.12.3/python-3.12.3-embed-amd64.zip",
       "license": "PSF-2.0",
-      "size_bytes": null,
+      "size_bytes": 11055461,
       "sha256": null,
-      "reason": "Exact CPython embedded release must be selected and checksum independently verified."
+      "revision": "3.12.3",
+      "signature_url": "https://www.python.org/ftp/python/3.12.3/python-3.12.3-embed-amd64.zip.sig",
+      "reason": "Official CPython 3.12.3 embeddable x64 distribution. The workflow verifies its detached signature using the official python.org release-key bundle."
     },
     {
-      "id": "llama-cpp-cuda-windows-x86_64",
+      "id": "llama-cpp-cuda13-windows-x86_64",
       "approval_status": "approved",
       "url": "https://github.com/ggml-org/llama.cpp/releases/tag/b12758",
       "license": "MIT",
@@ -22,14 +24,41 @@
       "reason": "CUDA 13.5 x64 primary runtime; selected only when the installed driver major version is 580 or newer. CUDA 12.4 x64 is bundled as an Ada-only fallback."
     },
     {
+      "id": "llama-cpp-cudart13-windows-x86_64",
+      "approval_status": "approved",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12758/cudart-llama-bin-win-cuda-13.5-x64.zip",
+      "license": "MIT",
+      "size_bytes": 426314199,
+      "sha256": "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba",
+      "revision": "5a09582d80600fb5b0a8966e870061bddc8a3732"
+    },
+    {
+      "id": "llama-cpp-cuda12-windows-x86_64",
+      "approval_status": "approved",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12758/llama-b12758-bin-win-cuda-12.4-x64.zip",
+      "license": "MIT",
+      "size_bytes": 357970687,
+      "sha256": "4103006f7e311c20dfdbb44e849a1b6d3dc4ae02374265d3e1c8883ce137b8e6",
+      "revision": "5a09582d80600fb5b0a8966e870061bddc8a3732"
+    },
+    {
+      "id": "llama-cpp-cudart12-windows-x86_64",
+      "approval_status": "approved",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12758/cudart-llama-bin-win-cuda-12.4-x64.zip",
+      "license": "MIT",
+      "size_bytes": 391443627,
+      "sha256": "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
+      "revision": "5a09582d80600fb5b0a8966e870061bddc8a3732"
+    },
+    {
       "id": "qwen2.5-0.5b-q4-k-m-gguf",
-      "approval_status": "pending_owner_approval",
+      "approval_status": "approved",
       "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf",
       "license": "Apache-2.0",
       "size_bytes": 491400032,
       "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
       "revision": "9217f5db79a29953eb74d5343926648285ec7e67",
-      "reason": "Previously reviewed Phase 6/7 artifact; still requires explicit approval for a new external tester payload."
+      "reason": "Owner-authorized, pinned Qwen artifact for this external tester payload."
     }
   ]
 }
