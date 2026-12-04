@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -275,6 +276,17 @@ class LlamaCppAdapter(RuntimeAdapter):
             raise RuntimeUnavailableError("llama.cpp runtime is not loaded")
         return f"http://127.0.0.1:{self.port}"
 
+    def _observed_gpu_layers(self) -> int | None:
+        """Read a runtime-emitted diagnostic; requested flags are not readback evidence."""
+        if self._stderr is None:
+            return None
+        self._stderr.flush()
+        self._stderr.seek(0)
+        text = self._stderr.read()
+        self._stderr.seek(0, os.SEEK_END)
+        match = re.search(r"offloaded\s+(\d+)\s+layers", text, flags=re.IGNORECASE)
+        return int(match.group(1)) if match else None
+
     def load(self, model: LocalModel) -> None:
         problems = self.validate(model)
         if problems:
@@ -365,6 +377,7 @@ class LlamaCppAdapter(RuntimeAdapter):
                 raise RuntimeCrashedError(f"llama.cpp exited during model load: {error[-2000:]}")
             try:
                 if httpx.get(f"{self._base_url()}/health", timeout=1).status_code == 200:
+                    observed_layers = self._observed_gpu_layers()
                     self._effective_configuration = {
                         "threads": self.threads,
                         "threads_batch": self.threads_batch or self.threads,
@@ -376,7 +389,10 @@ class LlamaCppAdapter(RuntimeAdapter):
                         "backend": self.backend,
                         "device_ids": self.device_ids,
                         "gpu_layers": self.gpu_layers,
-                        "placement_readback": "unavailable; requested configuration only",
+                        "observed_gpu_layers": observed_layers,
+                        "placement_readback": (
+                            "runtime_stderr" if observed_layers is not None else "unavailable"
+                        ),
                         "host": "127.0.0.1",
                     }
                     self.lifecycle.transition(LifecycleState.READY)

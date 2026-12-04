@@ -16,6 +16,8 @@ from adaptive_local.hardware.schemas import (
     SystemInfo,
 )
 from adaptive_local.placement import PlacementPlanner, PlacementStatus
+from adaptive_local.placement.verification import verify_cuda_runtime
+from adaptive_local.runtimes.base import GenerationResult, RuntimeMetadata
 
 
 def _string(value: str) -> bytes:
@@ -105,3 +107,79 @@ def test_cpu_rejection_happens_before_loading(tmp_path):
     _gguf(model)
     plan = PlacementPlanner().plan(model, _profile(verified=False, ram=128 << 20), context_size=512)
     assert plan.candidates[0].status == PlacementStatus.REJECTED
+
+
+def test_dedicated_gpu_requires_host_ram_and_vram(tmp_path):
+    model = tmp_path / "tiny.gguf"
+    _gguf(model)
+    profile = _profile(verified=True, ram=128 << 20)
+    plan = PlacementPlanner().plan(model, profile, context_size=512)
+    gpu = next(item for item in plan.candidates if item.candidate_id != "cpu-only")
+    assert gpu.status == PlacementStatus.REJECTED
+    assert "RAM/VRAM" in gpu.explanation[-1]
+
+
+def test_model_fingerprint_is_the_actual_artifact_sha256(tmp_path):
+    model = tmp_path / "tiny.gguf"
+    _gguf(model)
+    plan = PlacementPlanner().plan(model, _profile(verified=False), context_size=512)
+    import hashlib
+
+    assert plan.model_fingerprint == hashlib.sha256(model.read_bytes()).hexdigest()
+
+
+def test_theoretical_topology_bandwidth_is_not_claimed_measured(tmp_path):
+    model = tmp_path / "tiny.gguf"
+    _gguf(model)
+    profile = _profile(verified=True).model_copy(
+        update={
+            "topology": (),
+        }
+    )
+    plan = PlacementPlanner().plan(model, profile, context_size=512)
+    candidate = next(item for item in plan.candidates if item.candidate_id != "cpu-only")
+    assert candidate.transfer is not None
+    assert candidate.transfer.bandwidth_source == "unknown"
+
+
+def test_cuda_verification_requires_observed_runtime_offload(tmp_path):
+    model = tmp_path / "tiny.gguf"
+    _gguf(model)
+    executable = tmp_path / "runtime"
+    executable.write_text("runtime")
+
+    class Probe:
+        def load(self, _model):
+            return None
+
+        def unload(self):
+            return None
+
+        def generate(self, _request):
+            return GenerationResult(
+                text="ok",
+                prompt_tokens=1,
+                generated_tokens=1,
+                elapsed_seconds=0.1,
+                tokens_per_second=10,
+            )
+
+        def metadata(self):
+            return RuntimeMetadata(
+                runtime_id="llama.cpp",
+                version="test",
+                executable=str(executable),
+                capabilities=(),
+                loaded_model=None,
+                effective_configuration={"observed_gpu_layers": 4},
+            )
+
+    evidence = verify_cuda_runtime(
+        Probe(),
+        type("Model", (), {"path": model})(),
+        _profile(verified=False),
+        device_id="gpu0",
+        gpu_layers=4,
+    )
+    assert evidence.successful_inference
+    assert evidence.observed_gpu_layers == 4

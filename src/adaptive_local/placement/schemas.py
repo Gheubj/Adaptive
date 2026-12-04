@@ -45,6 +45,7 @@ class TransferCost(StrictPlacementModel):
     bandwidth_bytes_per_second: float | None = Field(default=None, ge=0)
     numa_node: int | None = Field(default=None, ge=0)
     confidence: EvidenceQuality
+    bandwidth_source: str = "unknown"
     limitation: str | None = None
 
 

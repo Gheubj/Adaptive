@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -15,6 +14,7 @@ from adaptive_local.placement.schemas import (
     PlacementStatus,
     TransferCost,
 )
+from adaptive_local.runtimes.artifacts import sha256_file
 
 _GIB = 1024**3
 _RUNTIME_OVERHEAD = 512 << 20
@@ -30,9 +30,7 @@ class PlacementPlanner:
         metadata = inspect_gguf(model_path)
         model_bytes = model_path.stat().st_size
         memory = self._estimate(model_bytes, metadata, context_size)
-        fingerprint = hashlib.sha256(
-            f"{model_path.resolve()}:{model_bytes}:{metadata.version}:{metadata.tensor_count}".encode()
-        ).hexdigest()
+        fingerprint = sha256_file(model_path)
         candidates = [self._cpu_candidate(memory, profile)]
         candidates.extend(self._gpu_candidates(memory, metadata, profile))
         return PlacementPlan(
@@ -83,13 +81,16 @@ class PlacementPlanner:
         if memory.kv_cache_bytes is not None:
             needed += memory.kv_cache_bytes
         reserve = max(_GIB, profile.available_ram_bytes // 10)
-        safe = profile.available_ram_bytes >= needed + reserve
+        safe = (
+            memory.confidence != EvidenceQuality.UNKNOWN
+            and profile.available_ram_bytes >= needed + reserve
+        )
         result = memory.model_copy(update={"ram_bytes": needed, "dedicated_vram_bytes": 0})
         details = [
             "CPU memory includes weights, bounded buffers and a conservative system reserve."
         ]
         if memory.kv_cache_bytes is None:
-            details.append("KV cache is unknown; this plan must be validated at load.")
+            details.append("KV cache is unknown; unsafe execution is rejected before loading.")
         if not safe:
             details.append("Insufficient currently available RAM after reserve.")
         return PlacementCandidate(
@@ -137,7 +138,13 @@ class PlacementPlanner:
                 full = layers == metadata.block_count
                 gpu_weight = memory.layer_bytes * layers
                 gpu_need = gpu_weight + memory.compute_buffer_bytes + memory.runtime_overhead_bytes
-                ram_need = memory.weights_bytes - gpu_weight
+                # mmap/page-cache and host staging can retain the full artifact; charge it to
+                # RAM even when a subset of layers is offloaded.
+                ram_need = (
+                    memory.weights_bytes
+                    + memory.compute_buffer_bytes
+                    + memory.runtime_overhead_bytes
+                )
                 if memory.kv_cache_bytes is not None:
                     if shared:
                         ram_need += memory.kv_cache_bytes + gpu_need
@@ -152,7 +159,13 @@ class PlacementPlanner:
                     reason = "Unified/shared GPU memory is charged only to system RAM."
                 else:
                     reserve = max(512 << 20, (dedicated or 0) // 10)
-                    feasible = dedicated is not None and dedicated >= gpu_need + reserve
+                    ram_reserve = max(_GIB, profile.available_ram_bytes // 10)
+                    feasible = (
+                        dedicated is not None
+                        and dedicated >= gpu_need + reserve
+                        and profile.available_ram_bytes >= ram_need + ram_reserve
+                        and memory.confidence != EvidenceQuality.UNKNOWN
+                    )
                     kind = PlacementKind.GPU if full else PlacementKind.HYBRID
                     reason = "Dedicated VRAM is accounted separately from system RAM."
                 estimate = memory.model_copy(
@@ -164,7 +177,9 @@ class PlacementPlanner:
                 bandwidth = topology.theoretical_bandwidth_bytes_per_second if topology else None
                 explanations = [reason, "Requires safe restart and placement readback validation."]
                 if not feasible:
-                    explanations.append("Insufficient available memory after reserve.")
+                    explanations.append(
+                        "Insufficient RAM/VRAM after reserves, or a required estimate is unknown."
+                    )
                 candidates.append(
                     PlacementCandidate(
                         candidate_id=f"{gpu.device_id}-layers-{layers}",
@@ -183,9 +198,12 @@ class PlacementPlanner:
                             bandwidth_bytes_per_second=bandwidth,
                             numa_node=gpu.numa_node,
                             confidence=(
-                                EvidenceQuality.MEASURED
+                                EvidenceQuality.ESTIMATED
                                 if bandwidth is not None
                                 else EvidenceQuality.UNKNOWN
+                            ),
+                            bandwidth_source=(
+                                "theoretical_pcie_topology" if bandwidth is not None else "unknown"
                             ),
                             limitation=(
                                 None

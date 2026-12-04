@@ -2,5 +2,13 @@
 
 from adaptive_local.placement.planner import PlacementPlanner
 from adaptive_local.placement.schemas import PlacementCandidate, PlacementPlan, PlacementStatus
+from adaptive_local.placement.verification import CudaVerificationEvidence, verify_cuda_runtime
 
-__all__ = ("PlacementCandidate", "PlacementPlan", "PlacementPlanner", "PlacementStatus")
+__all__ = (
+    "CudaVerificationEvidence",
+    "PlacementCandidate",
+    "PlacementPlan",
+    "PlacementPlanner",
+    "PlacementStatus",
+    "verify_cuda_runtime",
+)
