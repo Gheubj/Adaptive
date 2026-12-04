@@ -71,6 +71,10 @@ class LlamaCppAdapter(RuntimeAdapter):
         microbatch_size: int | None = None,
         mmap: bool | None = None,
         numa: str | None = None,
+        backend: str = "cpu",
+        device_ids: tuple[str, ...] = (),
+        gpu_layers: int = 0,
+        cuda_verified: bool = False,
         load_timeout_seconds: float = 60,
         runtime_id: str = "llama.cpp",
     ):
@@ -83,6 +87,10 @@ class LlamaCppAdapter(RuntimeAdapter):
         self.microbatch_size = microbatch_size
         self.mmap = mmap
         self.numa = numa
+        self.backend = backend
+        self.device_ids = device_ids
+        self.gpu_layers = gpu_layers
+        self.cuda_verified = cuda_verified
         self.load_timeout_seconds = load_timeout_seconds
         self.runtime_id = runtime_id
         self.process: subprocess.Popen[str] | None = None
@@ -114,6 +122,20 @@ class LlamaCppAdapter(RuntimeAdapter):
                 status=SupportStatus.UNSUPPORTED,
                 limitation="llama-server requires restart for Phase 3 parameters",
             ),
+            RuntimeCapability(
+                capability_id="gpu-layer-offload",
+                status=(
+                    SupportStatus.VERIFIED
+                    if self.backend == "cuda" and self.cuda_verified
+                    else SupportStatus.UNKNOWN
+                ),
+                evidence=(
+                    ("CUDA build and device must be verified by a real contract run",)
+                    if self.backend == "cuda"
+                    else ()
+                ),
+                limitation="not enabled without verified CUDA runtime evidence",
+            ),
         )
 
     def owned_process_identity(self) -> tuple[OwnedProcessRegistry, OwnedProcess] | None:
@@ -126,17 +148,23 @@ class LlamaCppAdapter(RuntimeAdapter):
         unsupported = []
         if config.runtime_id != self.runtime_id:
             raise InvalidRuntimeConfigurationError(f"runtime_id must be {self.runtime_id}")
-        if config.backend != "cpu":
+        if config.backend not in {"cpu", "cuda"}:
             unsupported.append("backend")
-        if config.gpu_layers:
+        if config.backend == "cuda" and not self.cuda_verified:
+            unsupported.append("backend")
+        if config.backend == "cpu" and config.gpu_layers:
             unsupported.append("gpu_layers")
-        if config.device_ids:
+        if config.backend == "cpu" and config.device_ids:
+            unsupported.append("device_ids")
+        if len(config.device_ids) > 1:
             unsupported.append("device_ids")
         for name in ("flash_attention", "kv_cache_type"):
             if getattr(config, name) is not None:
                 unsupported.append(name)
         effective = {
-            "backend": "cpu",
+            "backend": config.backend,
+            "device_ids": config.device_ids,
+            "gpu_layers": config.gpu_layers,
             "cpu_threads": config.cpu_threads,
             "context_size": config.context_size,
             "batch_size": config.batch_size,
@@ -288,6 +316,16 @@ class LlamaCppAdapter(RuntimeAdapter):
             command.extend(("--load-mode", "mmap" if self.mmap else "none"))
         if self.numa is not None:
             command.extend(("--numa", self.numa))
+        if self.backend == "cuda":
+            if not self.cuda_verified:
+                raise UnsupportedCapabilityError("CUDA placement is not verified for this runtime")
+            if self.gpu_layers <= 0:
+                raise UnsupportedCapabilityError(
+                    "CUDA placement requires an explicit positive gpu_layers value"
+                )
+            command.extend(("--gpu-layers", str(self.gpu_layers)))
+            if self.device_ids:
+                command.extend(("--device", self.device_ids[0]))
         self.process = subprocess.Popen(
             command,
             stdout=subprocess.DEVNULL,
@@ -335,6 +373,10 @@ class LlamaCppAdapter(RuntimeAdapter):
                         "microbatch_size": self.microbatch_size,
                         "mmap": self.mmap,
                         "numa": self.numa,
+                        "backend": self.backend,
+                        "device_ids": self.device_ids,
+                        "gpu_layers": self.gpu_layers,
+                        "placement_readback": "unavailable; requested configuration only",
                         "host": "127.0.0.1",
                     }
                     self.lifecycle.transition(LifecycleState.READY)

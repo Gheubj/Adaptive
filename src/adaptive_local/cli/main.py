@@ -32,6 +32,7 @@ from adaptive_local.models import ModelRegistry
 from adaptive_local.optimization.autotune import AutoTuneController, TuneMode, TuneProfile
 from adaptive_local.optimization.autotune.cache import ProfileCache
 from adaptive_local.optimization.autotune.explanation import explain_profile
+from adaptive_local.placement import PlacementPlanner
 from adaptive_local.resources.actions import ActionExecutor
 from adaptive_local.resources.admission import AdmissionController
 from adaptive_local.resources.capabilities import detect_control_capabilities
@@ -199,6 +200,16 @@ def _parser() -> argparse.ArgumentParser:
     benchmark_compare.add_argument("directory", type=Path)
     benchmark_compare.add_argument("--baseline", required=True)
     benchmark_compare.add_argument("--candidate", required=True)
+    placement = commands.add_parser(
+        "placement", help="conservatively inspect CPU/GPU placement feasibility"
+    )
+    placement_sub = placement.add_subparsers(dest="placement_command", required=True)
+    placement_preflight = placement_sub.add_parser("preflight")
+    placement_preflight.add_argument("--json", action="store_true", dest="as_json")
+    placement_plan = placement_sub.add_parser("plan")
+    placement_plan.add_argument("model", help="registered model ID or path to a .gguf file")
+    placement_plan.add_argument("--context-length", type=int, default=2048)
+    placement_plan.add_argument("--json", action="store_true", dest="as_json")
     runtime = commands.add_parser("runtime", help="inspect and manage local inference runtimes")
     runtime_sub = runtime.add_subparsers(dest="runtime_command", required=True)
     for name in ("list", "inspect"):
@@ -1129,6 +1140,32 @@ def _hardware_text(profile, include_benchmarks: bool = False) -> str:
     return "\n".join(lines)
 
 
+def _placement(args: argparse.Namespace, config) -> int:
+    profile = inspect_hardware(Path("."), config.runtime_path, refresh=True)
+    if args.placement_command == "preflight":
+        payload = {
+            "hardware_fingerprint": profile.fingerprint.digest,
+            "available_ram_bytes": profile.available_ram_bytes,
+            "gpus": [item.model_dump(mode="json") for item in profile.gpus],
+            "capabilities": [item.model_dump(mode="json") for item in profile.capabilities],
+            "note": (
+                "GPU placement stays rejected until a real runtime/backend contract validates it."
+            ),
+        }
+        print(json.dumps(payload, indent=2) if args.as_json else _hardware_text(profile))
+        return 0
+    model = _registry(config.registry_path).resolve(args.model)
+    plan = PlacementPlanner().plan(model.path, profile, context_size=args.context_length)
+    if args.as_json:
+        print(plan.model_dump_json(indent=2))
+    else:
+        print("ADAPTIVE PLACEMENT PLAN")
+        for candidate in plan.candidates:
+            prefix = f"{candidate.candidate_id}: {candidate.status.value}; "
+            print(prefix + "; ".join(candidate.explanation))
+    return 0 if any(item.status.value != "rejected" for item in plan.candidates) else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     loaded = _loaded(args)
@@ -1159,6 +1196,8 @@ def main(argv: list[str] | None = None) -> int:
                 else _hardware_text(profile, include_benchmarks=True)
             )
         return 0
+    if args.command == "placement":
+        return _placement(args, config)
     if args.command in {"models", "search", "recommend", "pull", "setup"}:
         return _hub_command(args, config)
     if args.command == "run":

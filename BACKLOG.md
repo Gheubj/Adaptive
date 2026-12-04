@@ -36,6 +36,10 @@ Items here are not authorized Phase 0 work:
 - reassess decoding parameters when Phase 10 adds advanced decoding;
 - reassess memory parameters when Phase 11 adds the advanced memory engine;
 - reassess quantization-aware tuning when Phase 12 adds the quantization toolkit;
+- validate Phase 8 placement candidates on approved CUDA hardware before enabling any automatic
+  placement selection; this requires the frozen protocol in `docs/PLACEMENT_SPEC.md`;
+- evaluate KTransformers only after an owner-approved, pinned dependency and compatible MoE model
+  are available; do not treat this as current runtime support;
 - reassess kernel-sensitive parameters when Phase 13 adds adaptive kernels;
 - reassess workload-conditional tuning when Phase 15 adds workload-aware acceleration.
 
