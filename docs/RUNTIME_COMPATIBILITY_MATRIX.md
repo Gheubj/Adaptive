@@ -18,6 +18,9 @@ format have been verified.
 explains the chosen verified runtime and exclusions without downloading, installing or benchmarking
 anything. `--engine ik_llama.cpp` intentionally fails until the required evidence exists.
 
-The verified llama.cpp path does not imply that it is globally best, fastest, or best quality.
-Those judgments require the frozen paired protocol with identical model, prompt, context, decoding
-parameters and resource budget.
+The local-host rows remain correct: the GitHub-hosted experiment did not install ik_llama.cpp on this
+machine and cannot make it eligible locally. On the separate recorded GitHub-hosted Linux x86_64 CPU
+runner, both runtimes passed the real contract and the frozen paired protocol; its exact evidence is
+in [the Phase 7 report](reports/PHASE_07_REPORT.md). There, `ik_llama.cpp` had a lower measured
+end-to-end latency, but this does not imply that either engine is globally best, fastest or best
+quality.
