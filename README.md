@@ -28,7 +28,9 @@ runner; that result is tied to its exact model, binary, hardware and workload fi
 machine still needs its own compatible executable and validated evidence before `--engine auto` can
 select it. GPU acceleration and multi-GPU execution remain roadmap work. Phase 8 supplies
 conservative CPU/GPU/shared-memory placement planning, but a detected GPU, driver, or binary hash
-is not treated as verified acceleration and no placement is automatically applied.
+is not treated as verified acceleration and no placement is automatically applied. The external
+tester protocol is prepared separately and remains pending reviewed portable artifacts and real
+hardware evidence; see [External GPU Tester](docs/EXTERNAL_GPU_TESTER.md).
 
 ## Current capabilities
 

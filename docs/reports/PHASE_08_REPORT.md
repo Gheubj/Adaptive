@@ -4,6 +4,19 @@
 
 **PHASE 8 SOFTWARE READY — HARDWARE VALIDATION PENDING**
 
+### External tester preparation
+
+The PR now contains a frozen external-tester protocol (`phase8-external-placement-paired-v1`) and
+a local-only portable-package builder. It records eight randomized CPU/CUDA paired blocks,
+confirmation measurements, actual generated-token counts, TTFT, TPOT, throughput, cold-load and
+end-to-end timing, effective runtime layer readback, and RAM/VRAM snapshots. It requires explicit
+consent and generates a sanitized diagnostic archive on success, rejection, failure, or operator
+cancellation.
+
+No external CUDA binary, portable Python distribution, or new model weight has been downloaded or
+packaged. The manifest is deliberately pending owner approval for those artifacts. Therefore this
+is preparation for external validation, not real CUDA evidence and not Phase 8 GO.
+
 The package implements CPU/GPU/shared-memory planning, bounded GGUF metadata inspection, CUDA-gated layer-offload controls, pre-load rejection, and a reproducible hardware protocol. No real hybrid GPU benchmark ran on this host. No acceleration, CUDA compatibility, memory-saving, or optimal-placement claim is made.
 
 ## Software evidence
