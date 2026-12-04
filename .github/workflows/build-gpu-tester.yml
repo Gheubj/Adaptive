@@ -61,9 +61,11 @@ jobs:
           $tester = Join-Path $probe 'Adaptive-GPU-Tester-Windows'
           & "$tester/runtime/python/python.exe" -c "import adaptive_local; print(adaptive_local.__version__)"
           Push-Location $tester
+          $PSNativeCommandUseErrorActionPreference = $false
           cmd.exe /d /c windows\Start-Test.bat
-          if ($LASTEXITCODE -ne 2) { throw "expected safe no-GPU diagnostic exit 2; got $LASTEXITCODE" }
+          $launcherExit = $LASTEXITCODE
           Pop-Location
+          if ($launcherExit -ne 2) { throw "expected safe no-GPU diagnostic exit 2; got $launcherExit" }
           if (-not (Test-Path "$tester/Adaptive-Results.zip")) { throw 'missing sanitized diagnostic archive' }
       - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
         with:
