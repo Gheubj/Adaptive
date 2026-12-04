@@ -27,18 +27,22 @@ from pathlib import Path
 
 import psutil
 
-from adaptive_local.errors import InferenceTimeoutError
+from adaptive_local.errors import (
+    InferenceTimeoutError,
+    RuntimeCrashedError,
+    RuntimeUnavailableError,
+)
 from adaptive_local.models import LocalModel
 from adaptive_local.runtimes.base import GenerationRequest
 from adaptive_local.runtimes.errors import GenerationCancelledError
 from adaptive_local.runtimes.factory import create_runtime_adapter
 from adaptive_local.runtimes.intelligence import (
     ComparativeEvidenceStore,
-    RuntimeDescriptor,
+    RuntimeContractEvidence,
     RuntimeMeasurement,
     RuntimeSelectionStore,
     RuntimeSelector,
-    RuntimeVerification,
+    executable_descriptor,
     workload_fingerprint,
 )
 
@@ -54,7 +58,7 @@ BENCHMARK_PROMPT = (
     "Explain, in three concise sentences, why deterministic benchmarks need randomized paired "
     "blocks. Use plain English."
 )
-PROTOCOL = "phase7b-frozen-paired-v2"
+PROTOCOL = "phase7b-frozen-paired-v3"
 CONTRACT_PROTOCOL = "phase7b-real-runtime-contract-v2"
 THREADS = 1
 CONTEXT_LENGTH = 2048
@@ -295,28 +299,109 @@ def _real_contract(adapter, model: LocalModel) -> dict[str, object]:
     }
 
 
-def _descriptor(runtime_id: str, binary: Path) -> RuntimeDescriptor:
-    digest = sha256(binary)
-    return RuntimeDescriptor(
-        runtime_id=runtime_id,
-        display_name=runtime_id,
-        executable=binary,
-        verification=RuntimeVerification.VERIFIED,
-        version="runner-build",
-        build_identity=digest,
-        supported_platforms=("linux",),
-        supported_architectures=("x86_64",),
-        supported_formats=("gguf",),
-        supported_quantizations=("Q4_K_M",),
-        supported_backends=("cpu",),
-        limitations=(),
+def _mean_ci(values: list[float], *, nonnegative: bool = True) -> tuple[float, list[float]]:
+    mean = statistics.fmean(values)
+    margin = 1.96 * statistics.stdev(values) / len(values) ** 0.5 if len(values) > 1 else 0.0
+    return mean, [max(0.0, mean - margin) if nonnegative else mean - margin, mean + margin]
+
+
+def randomized_paired_blocks() -> tuple[tuple[str, str], ...]:
+    """Freeze eight AB/BA pairs; every block measures both engines exactly once."""
+    orders = ["AB"] * (BLOCKS_PER_RUNTIME // 2) + ["BA"] * (BLOCKS_PER_RUNTIME // 2)
+    random.Random(3407).shuffle(orders)
+    return tuple(
+        ("llama.cpp", "ik_llama.cpp") if order == "AB" else ("ik_llama.cpp", "llama.cpp")
+        for order in orders
     )
 
 
-def _mean_ci(values: list[float]) -> tuple[float, list[float]]:
-    mean = statistics.fmean(values)
-    margin = 1.96 * statistics.stdev(values) / len(values) ** 0.5 if len(values) > 1 else 0.0
-    return mean, [max(0.0, mean - margin), mean + margin]
+def paired_latency_analysis(raw: list[dict[str, object]]) -> dict[str, object]:
+    """Calculate paired llama-minus-ik latency differences from complete AB/BA blocks."""
+    by_block: dict[int, dict[str, float]] = {}
+    for sample in raw:
+        block = sample.get("block")
+        runtime_id = sample.get("runtime_id")
+        latency = sample.get("end_to_end_seconds")
+        if (
+            not isinstance(block, int)
+            or not isinstance(runtime_id, str)
+            or not isinstance(latency, (float, int))
+        ):
+            raise RuntimeError("paired benchmark sample is malformed")
+        by_block.setdefault(block, {})[runtime_id] = float(latency)
+    if len(by_block) != BLOCKS_PER_RUNTIME or any(
+        set(pair) != {"llama.cpp", "ik_llama.cpp"} for pair in by_block.values()
+    ):
+        raise RuntimeError(
+            "paired benchmark did not contain exactly one result per runtime in each block"
+        )
+    differences = [
+        by_block[block]["llama.cpp"] - by_block[block]["ik_llama.cpp"] for block in sorted(by_block)
+    ]
+    mean, interval = _mean_ci(differences, nonnegative=False)
+    return {
+        "direction": "llama.cpp_end_to_end_seconds_minus_ik_llama.cpp_end_to_end_seconds",
+        "samples": len(differences),
+        "mean_seconds": mean,
+        "ci95_seconds": interval,
+        "per_block_seconds": differences,
+        "interpretation": "positive values favor ik_llama.cpp",
+    }
+
+
+def _verify_selected_failure_and_fallback(
+    *,
+    selected_runtime: str,
+    fallback_runtime: str,
+    binaries: dict[str, Path],
+    model: LocalModel,
+) -> dict[str, object]:
+    """Crash the selected owned server, clean its activation, then run the real fallback."""
+    selected_adapter = create_runtime_adapter(
+        selected_runtime, binaries[selected_runtime], threads=THREADS, context_length=CONTEXT_LENGTH
+    )
+    fallback_adapter = create_runtime_adapter(
+        fallback_runtime, binaries[fallback_runtime], threads=THREADS, context_length=CONTEXT_LENGTH
+    )
+    try:
+        selected_adapter.load(model)
+        process = getattr(selected_adapter, "process", None)
+        if process is None or process.poll() is not None:
+            raise RuntimeError("selected runtime did not create a live owned process")
+        process.kill()
+        process.wait(timeout=10)
+        failure_type = None
+        try:
+            selected_adapter.generate(
+                GenerationRequest(EXACT_PROMPT, max_tokens=8, timeout_seconds=15)
+            )
+        except (RuntimeCrashedError, RuntimeUnavailableError) as error:
+            failure_type = type(error).__name__
+        if failure_type is None:
+            raise RuntimeError("selected runtime crash was not surfaced to production execution")
+        selected_adapter.unload()
+        metadata = selected_adapter.metadata()
+        if metadata.loaded_model is not None:
+            raise RuntimeError("failed selected-runtime activation did not roll back loaded state")
+        fallback_adapter.load(model)
+        result = fallback_adapter.generate(
+            GenerationRequest(EXACT_PROMPT, max_tokens=8, timeout_seconds=90)
+        )
+        if result.text.strip().lower() != "ok":
+            raise RuntimeError("fallback runtime did not satisfy the exact-answer quality check")
+        return {
+            "selected_runtime": selected_runtime,
+            "selected_runtime_failure": failure_type,
+            "activation_rollback_verified": True,
+            "fallback_runtime": fallback_runtime,
+            "fallback_execution_verified": True,
+        }
+    finally:
+        for adapter in (fallback_adapter, selected_adapter):
+            try:
+                adapter.unload()
+            except Exception:
+                pass
 
 
 def main() -> int:
@@ -390,12 +475,16 @@ def main() -> int:
             b"runner:one-model-resident:build-jobs=1:temp-swap=2GiB"
         ).hexdigest()
         paired_id = f"{PROTOCOL}:{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}"
+        paired_blocks = randomized_paired_blocks()
         write(
             artifact_dir / "protocol.json",
             {
                 "identity": PROTOCOL,
                 "paired_experiment_id": paired_id,
-                "blocks_per_runtime": BLOCKS_PER_RUNTIME,
+                "paired_blocks": BLOCKS_PER_RUNTIME,
+                "paired_order": [
+                    "AB" if pair[0] == "llama.cpp" else "BA" for pair in paired_blocks
+                ],
                 "random_seed": 3407,
                 "threads": THREADS,
                 "context_length": CONTEXT_LENGTH,
@@ -413,38 +502,51 @@ def main() -> int:
             adapters.append(adapter)
             contracts[runtime_id] = _real_contract(adapter, model)
         write(artifact_dir / "contract-results.json", contracts)
-        order = [
-            item
-            for pair in zip(
-                ["llama.cpp"] * BLOCKS_PER_RUNTIME,
-                ["ik_llama.cpp"] * BLOCKS_PER_RUNTIME,
-                strict=True,
-            )
-            for item in pair
-        ]
-        random.Random(3407).shuffle(order)
         raw: list[dict[str, object]] = []
-        for sequence, runtime_id in enumerate(order):
-            adapter = create_runtime_adapter(
-                runtime_id, binaries[runtime_id], threads=THREADS, context_length=CONTEXT_LENGTH
-            )
-            adapters.append(adapter)
-            try:
-                adapter.load(model)
-                sample = _stream_sample(adapter, runtime_id, sequence)
-                sample["sequence"] = sequence
-                raw.append(sample)
-            finally:
-                adapter.unload()
+        for block, pair in enumerate(paired_blocks, start=1):
+            pair_order = "AB" if pair[0] == "llama.cpp" else "BA"
+            for order_in_pair, runtime_id in enumerate(pair, start=1):
+                adapter = create_runtime_adapter(
+                    runtime_id, binaries[runtime_id], threads=THREADS, context_length=CONTEXT_LENGTH
+                )
+                adapters.append(adapter)
+                try:
+                    adapter.load(model)
+                    sample = _stream_sample(adapter, runtime_id, block)
+                    sample["sequence"] = len(raw)
+                    sample["paired_order"] = pair_order
+                    sample["order_in_pair"] = order_in_pair
+                    raw.append(sample)
+                finally:
+                    adapter.unload()
         if any(not item["output_nonempty"] or not item["finite_metrics"] for item in raw):
             raise RuntimeError("benchmark quality or metric validity check failed")
         (artifact_dir / "raw-benchmark.jsonl").write_text(
             "".join(json.dumps(item, sort_keys=True) + "\n" for item in raw)
         )
-        analysis: dict[str, object] = {}
+        analysis: dict[str, object] = {"paired_end_to_end_latency": paired_latency_analysis(raw)}
         evidence_store = ComparativeEvidenceStore(artifact_dir / "comparative-evidence.json")
+        contract_records = {
+            runtime_id: RuntimeContractEvidence(
+                runtime_id=runtime_id,
+                binary_sha256=sha256(binary),
+                adapter_identity=f"adaptive_local.runtimes.{runtime_id}.adapter.v1",
+                hardware_fingerprint=hardware_fingerprint,
+                contract_protocol=CONTRACT_PROTOCOL,
+                result="passed",
+                executed_at_utc=datetime.now(UTC).isoformat(),
+                artifact_path="contract-results.json",
+            )
+            for runtime_id, binary in binaries.items()
+        }
         descriptors = tuple(
-            _descriptor(runtime_id, binary) for runtime_id, binary in binaries.items()
+            executable_descriptor(
+                runtime_id,
+                binary,
+                artifact_id="runner-build",
+                contract_evidence=contract_records[runtime_id],
+            )
+            for runtime_id, binary in binaries.items()
         )
         for runtime_id, binary in binaries.items():
             samples = [item for item in raw if item["runtime_id"] == runtime_id]
@@ -469,11 +571,17 @@ def main() -> int:
                 ),
                 "quality_passed": True,
                 "reliability_passed": True,
+                "actual_generated_tokens": {
+                    "values": [int(item["generated_tokens"]) for item in samples],
+                    "total": sum(int(item["generated_tokens"]) for item in samples),
+                    "minimum": min(int(item["generated_tokens"]) for item in samples),
+                    "maximum": max(int(item["generated_tokens"]) for item in samples),
+                },
             }
             evidence_store.register(
                 RuntimeMeasurement(
                     runtime_id=runtime_id,
-                    runtime_build_identity=sha256(binary),
+                    runtime_build_identity=f"runner-build:{sha256(binary)}",
                     model_sha256=MODEL_SHA256,
                     hardware_fingerprint=hardware_fingerprint,
                     workload_fingerprint=workload,
@@ -503,6 +611,13 @@ def main() -> int:
             hardware_fingerprint=hardware_fingerprint,
             workload_fingerprint="unmeasured-workload",
         )
+        fallback_runtime = "llama.cpp" if selected.runtime_id == "ik_llama.cpp" else "ik_llama.cpp"
+        fallback_trace = _verify_selected_failure_and_fallback(
+            selected_runtime=selected.runtime_id,
+            fallback_runtime=fallback_runtime,
+            binaries=binaries,
+            model=model,
+        )
         write(
             artifact_dir / "selection-trace.json",
             {
@@ -512,6 +627,12 @@ def main() -> int:
                 "fallback_runtime": fallback.runtime_id,
                 "fallback_basis": fallback.selection_basis,
                 "fallback_excluded": fallback.excluded,
+                "production_discovery": {
+                    "descriptor_source": "executable_descriptor with real contract evidence",
+                    "hardware_fingerprint": hardware_fingerprint,
+                    "workload_fingerprint": workload,
+                },
+                "real_failure_fallback": fallback_trace,
             },
         )
         write(
@@ -519,22 +640,34 @@ def main() -> int:
             {
                 "contracts": [
                     {
-                        "runtime_id": runtime_id,
-                        "binary_sha256": sha256(binary),
-                        "adapter_identity": f"adaptive_local.runtimes.{runtime_id}.adapter.v1",
-                        "hardware_fingerprint": hardware_fingerprint,
-                        "contract_protocol": CONTRACT_PROTOCOL,
-                        "result": "passed",
-                        "executed_at_utc": datetime.now(UTC).isoformat(),
-                        "artifact_path": "contract-results.json",
+                        "runtime_id": record.runtime_id,
+                        "binary_sha256": record.binary_sha256,
+                        "adapter_identity": record.adapter_identity,
+                        "hardware_fingerprint": record.hardware_fingerprint,
+                        "contract_protocol": record.contract_protocol,
+                        "result": record.result,
+                        "executed_at_utc": record.executed_at_utc,
+                        "artifact_path": record.artifact_path,
                     }
-                    for runtime_id, binary in binaries.items()
+                    for record in contract_records.values()
                 ]
             },
         )
         write(
             artifact_dir / "quality-results.json",
-            {"exact_answer": "passed", "benchmark_output_nonempty": "passed"},
+            {
+                "exact_answer": "passed",
+                "benchmark_output_nonempty": "passed",
+                "finite_metrics": "passed",
+                "actual_generated_tokens": {
+                    runtime_id: [
+                        int(item["generated_tokens"])
+                        for item in raw
+                        if item["runtime_id"] == runtime_id
+                    ]
+                    for runtime_id in binaries
+                },
+            },
         )
         write(
             artifact_dir / "final-status.json",

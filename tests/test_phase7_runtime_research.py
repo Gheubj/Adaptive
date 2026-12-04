@@ -56,24 +56,31 @@ def test_preflight_rejects_a_non_hosted_machine_even_when_resources_are_sufficie
     assert details["github_hosted_runner"] is False
 
 
-def test_frozen_protocol_uses_interleaved_randomized_blocks_and_meaningful_generation() -> None:
+def test_frozen_protocol_uses_eight_randomized_ab_ba_pairs_and_meaningful_generation() -> None:
     research = _research_module()
+    pairs = research.randomized_paired_blocks()
 
-    order = [
-        item
-        for pair in zip(
-            ["llama.cpp"] * research.BLOCKS_PER_RUNTIME,
-            ["ik_llama.cpp"] * research.BLOCKS_PER_RUNTIME,
-            strict=True,
-        )
-        for item in pair
-    ]
-    research.random.Random(3407).shuffle(order)
-
-    assert research.PROTOCOL.endswith("v2")
+    assert research.PROTOCOL.endswith("v3")
     assert research.BENCHMARK_TOKENS >= 64
-    assert order != sorted(order)
-    assert {"llama.cpp", "ik_llama.cpp"} == set(order)
+    assert len(pairs) == 8
+    assert all(set(pair) == {"llama.cpp", "ik_llama.cpp"} for pair in pairs)
+    assert pairs.count(("llama.cpp", "ik_llama.cpp")) == 4
+    assert pairs.count(("ik_llama.cpp", "llama.cpp")) == 4
+
+
+def test_paired_latency_analysis_requires_complete_pairs_and_reports_a_difference() -> None:
+    research = _research_module()
+    raw = [
+        {"block": 1, "runtime_id": "llama.cpp", "end_to_end_seconds": 3.0},
+        {"block": 1, "runtime_id": "ik_llama.cpp", "end_to_end_seconds": 2.0},
+    ] * 8
+    raw = [dict(item, block=index // 2 + 1) for index, item in enumerate(raw)]
+
+    analysis = research.paired_latency_analysis(raw)
+
+    assert analysis["samples"] == 8
+    assert analysis["mean_seconds"] == 1.0
+    assert analysis["interpretation"] == "positive values favor ik_llama.cpp"
 
 
 def test_failed_build_command_keeps_a_sanitized_diagnostic(monkeypatch) -> None:
