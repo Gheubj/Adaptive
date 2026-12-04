@@ -1,5 +1,7 @@
 @echo off
 setlocal EnableExtensions
+set PYTHONUTF8=1
+chcp 65001 >nul
 cd /d "%~dp0.."
 echo Adaptive GPU Tester - external validation package
 echo No drivers, system settings, or unrelated processes will be changed.
@@ -14,4 +16,5 @@ if not exist "runtime\cuda13" (
 )
 echo Read windows\README_RU.md before continuing.
 "runtime\python\python.exe" "windows\launcher.py"
-endlocal
+set "TESTER_EXIT=%ERRORLEVEL%"
+endlocal & exit /b %TESTER_EXIT%

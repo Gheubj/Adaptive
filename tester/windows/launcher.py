@@ -12,6 +12,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _configure_console() -> None:
+    """Keep Russian diagnostics printable on legacy Windows code pages."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+        except AttributeError:
+            pass
+
+
 def _archive(payload: dict[str, object]) -> None:
     results = ROOT / "Adaptive-Results"
     results.mkdir(exist_ok=True)
@@ -35,6 +44,7 @@ def _nvidia() -> tuple[str, int] | None:
 
 
 def main() -> int:
+    _configure_console()
     gpu = _nvidia()
     if gpu is None:
         _archive({"status": "blocked", "reason": "NVIDIA GPU or driver is unavailable"})
