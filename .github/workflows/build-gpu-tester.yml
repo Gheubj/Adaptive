@@ -2,6 +2,11 @@ name: Build external Windows GPU tester
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/build-gpu-tester.yml'
+      - 'scripts/run_phase8_placement_validation.py'
+      - 'tester/**'
 
 permissions:
   contents: read
