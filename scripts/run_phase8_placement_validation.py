@@ -248,6 +248,21 @@ def _preflight_configuration(args: argparse.Namespace, kind: str) -> object:
         None,
     )
     if candidate is None or candidate.status == PlacementStatus.REJECTED:
+        if kind == "cuda" and any(
+            "not runtime-verified" in detail
+            for item in plan.candidates
+            for detail in item.explanation
+        ):
+            # A real CUDA probe below is exactly what supplies the missing evidence.
+            # Do not bypass a resource rejection or unknown estimate.
+            gpu = next((item for item in profile.gpus if item.device_id == args.device), None)
+            if (
+                gpu is not None
+                and gpu.available_vram_bytes is not None
+                and profile.available_ram_bytes >= args.model.stat().st_size + 1024**3
+                and gpu.available_vram_bytes >= 1024**3
+            ):
+                return profile
         raise RuntimeError(f"resource preflight rejected {kind} configuration")
     return profile
 
@@ -292,7 +307,11 @@ def main() -> int:
         ),
         None,
     )
-    if cuda is None:
+    if cuda is None and not any(
+        "not runtime-verified" in detail
+        for item in plan.candidates
+        for detail in item.explanation
+    ):
         _write(
             args.output, "failure.json", {"status": "rejected", "reason": "no safe CUDA candidate"}
         )

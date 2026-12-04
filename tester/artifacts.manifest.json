@@ -13,12 +13,13 @@
     },
     {
       "id": "llama-cpp-cuda-windows-x86_64",
-      "approval_status": "pending_owner_approval",
-      "url": null,
+      "approval_status": "approved",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/tag/b12758",
       "license": "MIT",
-      "size_bytes": null,
-      "sha256": null,
-      "reason": "Must be a reviewed upstream CUDA release compatible with the tester's installed NVIDIA driver."
+      "size_bytes": 226934354,
+      "sha256": "b17fff2db1cd8ce63fedfcb188b2f8eb9f8fe1b5c27b3cf024ba35f7acb72873",
+      "revision": "5a09582d80600fb5b0a8966e870061bddc8a3732",
+      "reason": "CUDA 13.5 x64 primary runtime; selected only when the installed driver major version is 580 or newer. CUDA 12.4 x64 is bundled as an Ada-only fallback."
     },
     {
       "id": "qwen2.5-0.5b-q4-k-m-gguf",
