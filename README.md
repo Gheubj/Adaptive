@@ -22,10 +22,11 @@ Today, Adaptive provides hardware inspection, local GGUF execution, reproducible
 runtime management, experimental configuration search, and a safe Model Hub workflow.
 The Model Hub discovers Hugging Face metadata and can explicitly acquire compatible GGUF artifacts;
 it does not execute repository code, download anything automatically, or claim model performance.
-Phase 7 adds an evidence-only runtime registry and selection interface. Current real execution
-remains **llama.cpp + GGUF on Linux x86_64 CPU**: other engines are displayed as unknown or
-unsupported until their adapter, executable, and measurements are verified. GPU acceleration and
-multi-GPU execution remain roadmap work.
+Phase 7 adds an evidence-only runtime registry and selection interface. `llama.cpp` and
+`ik_llama.cpp` passed a paired real validation on one recorded GitHub-hosted Linux x86_64 CPU
+runner; that result is tied to its exact model, binary, hardware and workload fingerprints. A new
+machine still needs its own compatible executable and validated evidence before `--engine auto` can
+select it. GPU acceleration and multi-GPU execution remain roadmap work.
 
 ## Current capabilities
 
@@ -193,7 +194,7 @@ distributed inference. Those components are not implemented yet.
 | AutoTune | Experimental — research no-go for confirmed speedup |
 | Adaptive Resource Management | Software accepted; experimental validation deferred to Phase 5R; no performance claim |
 | Model Hub & Hugging Face | Completed — Developer Alpha 0.5.0a1 |
-| Multi-Runtime Intelligence | In progress — software foundation; real multi-runtime validation blocked |
+| Multi-Runtime Intelligence | Completed — runner-scoped real validation; no cross-hardware performance claim |
 | Heterogeneous Computing, Multi-GPU | Planned |
 | Advanced Decoding, Memory Optimization, Quantization | Planned |
 | Custom GPU Kernels, Native Runtime, Distributed Inference | Planned |

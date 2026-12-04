@@ -12,7 +12,7 @@ Status: **SOFTWARE ACCEPTED / EXPERIMENTAL VALIDATION DEFERRED**
 | 4 | Automatic Inference Tuning | GO / RESEARCH NO-GO |
 | 5 | Adaptive Resource Management | SOFTWARE ACCEPTED / EXPERIMENTAL VALIDATION DEFERRED (Phase 5R) |
 | 6 | Model Hub & Hugging Face | GO — END-TO-END ACCEPTANCE PASSED |
-| 7 | Multi-Runtime Intelligence | IN PROGRESS — evidence-only selection foundation; real gate blocked |
+| 7 | Multi-Runtime Intelligence | GO — real multi-runtime validation passed on the recorded GitHub-hosted Linux CPU runner |
 | 8 | Heterogeneous Computing | NOT STARTED |
 | 9 | Multi-GPU Optimization | NOT STARTED |
 | 10 | Advanced Decoding & Caching | NOT STARTED |
@@ -52,24 +52,13 @@ Phase 5 performance GO and makes no desktop-latency, throughput, memory-saving, 
 claim. The owner explicitly authorized proceeding to Phase 6 while preserving all original Phase 5
 criteria; see ADR-0019 and `docs/ROADMAP_ADDENDUM.md`.
 
-Phase 7 has started its software foundation: a runtime registry exposes verification status,
-compatibility facts and limitations; automatic selection only accepts a locally verified executable
-and compatible GGUF model; and last-known-good evidence is keyed to model hash, hardware fingerprint
-and runtime build identity. The current host has one verified llama.cpp runtime only. No ik_llama.cpp
-or other independently verified runtime is installed, and available memory/swap headroom is not safe
-for the frozen paired measurement protocol. Mocked contract tests and selection tests are not
-presented as real multi-runtime validation. The manual GitHub Actions research workflow initially
-stopped because its artifact directory was measured before it existed; `99f776d` fixes that defect.
-The first repaired run then correctly blocked before build/download/inference because the hosted
-runner had zero usable swap while the frozen protocol requires at least 1 GiB. PR #8 now keeps the
-repair and adds an authorized, runner-local temporary 2 GiB swap setup with teardown, plus a frozen
-randomized paired protocol. Phase 7 real validation is **pending** that isolated execution; no
-performance result is claimed yet.
-
-The first temporary-swap research run passed all resource thresholds but stopped at `cmake --build`
-with exit code 2 before any model download or inference. Its initial status artifact did not preserve
-the compiler-output tail; the focused PR #8 repair adds sanitized diagnostics for the rerun. This is
-an infrastructure diagnosis gap, not comparative runtime evidence.
-The diagnostic rerun identified optional embedded web-UI asset generation in the `all` CMake target
-as the cause; Phase 7B now builds only the required `llama-server` target with the optional UI
-disabled. This has not yet produced any runtime measurement.
+Phase 7 completed a real runner-scoped validation in GitHub Actions run 47308845274 at commit
+`2eafc10`. Both independently compiled CPU runtimes passed the shared contract, including streaming,
+cancellation, timeout and cleanup. A frozen randomized paired experiment ran eight blocks per runtime
+with the same Qwen GGUF bytes, context, thread budget and generation settings. On that specific
+GitHub-hosted Linux x86_64 VM, `ik_llama.cpp` had lower mean end-to-end time (1.911 s, 95% CI
+1.869–1.953) than llama.cpp (2.271 s, 95% CI 2.256–2.286), and the production selector recorded
+`measured_evidence` for the exact fingerprints. This is not a claim about other hardware or
+workloads: the local host remains memory-constrained and needs its own validated evidence before
+auto-selection can use a second runtime. See `docs/reports/PHASE_07_REPORT.md` for provenance,
+results and limitations.
