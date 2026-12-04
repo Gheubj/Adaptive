@@ -12,7 +12,7 @@ Status: **SOFTWARE ACCEPTED / EXPERIMENTAL VALIDATION DEFERRED**
 | 4 | Automatic Inference Tuning | GO / RESEARCH NO-GO |
 | 5 | Adaptive Resource Management | SOFTWARE ACCEPTED / EXPERIMENTAL VALIDATION DEFERRED (Phase 5R) |
 | 6 | Model Hub & Hugging Face | GO — END-TO-END ACCEPTANCE PASSED |
-| 7 | Multi-Runtime Intelligence | GO — real multi-runtime validation passed on the recorded GitHub-hosted Linux CPU runner |
+| 7 | Multi-Runtime Intelligence | GO — corrected eight-pair real validation passed on the recorded GitHub-hosted Linux CPU runner |
 | 8 | Heterogeneous Computing | NOT STARTED |
 | 9 | Multi-GPU Optimization | NOT STARTED |
 | 10 | Advanced Decoding & Caching | NOT STARTED |
@@ -52,13 +52,14 @@ Phase 5 performance GO and makes no desktop-latency, throughput, memory-saving, 
 claim. The owner explicitly authorized proceeding to Phase 6 while preserving all original Phase 5
 criteria; see ADR-0019 and `docs/ROADMAP_ADDENDUM.md`.
 
-Phase 7 completed a real runner-scoped validation in GitHub Actions run 47308845274 at commit
-`2eafc10`. Both independently compiled CPU runtimes passed the shared contract, including streaming,
-cancellation, timeout and cleanup. A frozen randomized paired experiment ran eight blocks per runtime
-with the same Qwen GGUF bytes, context, thread budget and generation settings. On that specific
-GitHub-hosted Linux x86_64 VM, `ik_llama.cpp` had lower mean end-to-end time (1.911 s, 95% CI
-1.869–1.953) than llama.cpp (2.271 s, 95% CI 2.256–2.286), and the production selector recorded
-`measured_evidence` for the exact fingerprints. This is not a claim about other hardware or
+Phase 7 completed corrected runner-scoped validation in GitHub Actions run 47319236700 at commit
+`860f127`. Both independently compiled CPU runtimes passed the shared contract, including streaming,
+cancellation, timeout and cleanup. The frozen v3 protocol ran eight explicit AB/BA pairs with the
+same Qwen GGUF bytes, context, thread budget and generation settings. On that specific GitHub-hosted
+Linux x86_64 VM, the paired latency difference (llama.cpp minus ik_llama.cpp) was 0.397 s (95% CI
+0.388–0.405), and the production selector used `measured_evidence` for the exact hardware and
+workload fingerprints. A deliberate selected-runtime failure rolled back its activation and then
+completed an actual fallback request with llama.cpp. This is not a claim about other hardware or
 workloads: the local host remains memory-constrained and needs its own validated evidence before
 auto-selection can use a second runtime. See `docs/reports/PHASE_07_REPORT.md` for provenance,
-results and limitations.
+durable raw evidence, results and limitations.
