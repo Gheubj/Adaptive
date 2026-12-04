@@ -11,7 +11,8 @@
       "sha256": null,
       "revision": "3.12.3",
       "signature_url": "https://www.python.org/ftp/python/3.12.3/python-3.12.3-embed-amd64.zip.sig",
-      "reason": "Official CPython 3.12.3 embeddable x64 distribution. The workflow verifies its detached signature using the official python.org release-key bundle."
+      "signing_key_id": "FC624643487034E5",
+      "reason": "Official CPython 3.12.3 embeddable x64 distribution. The workflow verifies its detached signature against the official Python Windows-binary signing-key identifier."
     },
     {
       "id": "llama-cpp-cuda13-windows-x86_64",
