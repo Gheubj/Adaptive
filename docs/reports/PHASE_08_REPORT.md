@@ -2,7 +2,7 @@
 
 ## Status
 
-**PHASE 8 SOFTWARE READY — HARDWARE VALIDATION PENDING**
+**PHASE 8 EXTERNAL TESTER PACKAGED — HARDWARE VALIDATION PENDING**
 
 ### External tester preparation
 
@@ -13,9 +13,17 @@ end-to-end timing, effective runtime layer readback, and RAM/VRAM snapshots. It 
 consent and generates a sanitized diagnostic archive on success, rejection, failure, or operator
 cancellation.
 
-No external CUDA binary, portable Python distribution, or new model weight has been downloaded or
-packaged. The manifest is deliberately pending owner approval for those artifacts. Therefore this
-is preparation for external validation, not real CUDA evidence and not Phase 8 GO.
+The owner approved the restricted payload set. On 2026-12-05, the isolated Windows GitHub Actions
+workflow built `Adaptive-GPU-Tester-Windows.zip` from the reviewed PR revision, verified each
+llama.cpp/CUDA and Qwen artifact against its pinned size and SHA-256, and verified the CPython
+embedded distribution's detached official signature. The resulting Actions artifact is
+1,929,716,773 bytes. The workflow also extracted it to a directory containing a space and Cyrillic
+characters, imported Adaptive from the embedded interpreter, and checked its safe no-NVIDIA-GPU
+diagnostic and local result archive.
+
+This package build is not CUDA evidence: the GitHub-hosted Windows runner has no NVIDIA GPU. It
+does not establish compatibility, performance, offload, memory savings, or an optimal placement
+for RTX 5060 Ti, RTX 1000 Ada, or any other target device.
 
 The package implements CPU/GPU/shared-memory planning, bounded GGUF metadata inspection, CUDA-gated layer-offload controls, pre-load rejection, and a reproducible hardware protocol. No real hybrid GPU benchmark ran on this host. No acceleration, CUDA compatibility, memory-saving, or optimal-placement claim is made.
 
@@ -36,3 +44,14 @@ CUDA llama-server. It records runtime/model hashes and runtime offload diagnosti
 must use a wheel built from this PR rather than published 0.5.0a1.
 
 Phase 5R remains deferred; Resource Manager is opt-in; AutoTune remains research-only.
+
+## Distribution evidence
+
+- Final package source SHA: `5f07a5b1d0f834e6755290560dd45547a39db1e6`
+- Windows workflow: `47451907659` (success)
+- Standard Python 3.11/3.12 CI: `47451907648` (success)
+- Artifact: `Adaptive-GPU-Tester-Windows`, retained by GitHub Actions; it contains model and
+  runtime payloads and is deliberately excluded from Git history.
+- Independent local ZIP SHA-256 was not recorded: the maintainer-side 1.9 GiB artifact download
+  encountered a TLS transport timeout. The artifact must be downloaded from the successful
+  workflow and its checksum calculated by the distributor before sending it onward.
