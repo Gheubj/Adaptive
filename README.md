@@ -26,7 +26,11 @@ Phase 7 adds an evidence-only runtime registry and selection interface. `llama.c
 `ik_llama.cpp` passed a paired real validation on one recorded GitHub-hosted Linux x86_64 CPU
 runner; that result is tied to its exact model, binary, hardware and workload fingerprints. A new
 machine still needs its own compatible executable and validated evidence before `--engine auto` can
-select it. GPU acceleration and multi-GPU execution remain roadmap work.
+select it. GPU acceleration and multi-GPU execution remain roadmap work. Phase 8 supplies
+conservative CPU/GPU/shared-memory placement planning, but a detected GPU, driver, or binary hash
+is not treated as verified acceleration and no placement is automatically applied. The external
+tester protocol is prepared separately and remains pending reviewed portable artifacts and real
+hardware evidence; see [External GPU Tester](docs/EXTERNAL_GPU_TESTER.md).
 
 ## Current capabilities
 
@@ -57,6 +61,8 @@ python -m pip install adaptive-local==0.5.0a1
 adaptive --version
 adaptive doctor
 adaptive hardware inspect
+adaptive placement preflight --json
+adaptive placement plan /path/to/model.gguf --context-length 2048 --json
 ```
 
 `adaptive doctor` reports whether a compatible local llama.cpp runtime and registered model are
