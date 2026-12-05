@@ -308,9 +308,7 @@ def main() -> int:
         None,
     )
     if cuda is None and not any(
-        "not runtime-verified" in detail
-        for item in plan.candidates
-        for detail in item.explanation
+        "not runtime-verified" in detail for item in plan.candidates for detail in item.explanation
     ):
         _write(
             args.output, "failure.json", {"status": "rejected", "reason": "no safe CUDA candidate"}
