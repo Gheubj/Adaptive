@@ -94,7 +94,10 @@ def test_heterogeneous_layer_split_is_weighted_and_requires_runtime_advertisemen
     model = tmp_path / "tiny.gguf"
     _model(model)
     plan = ParallelPlacementPlanner().plan(
-        model, _profile(link_measured=True), context_size=512, runtime_id="llama.cpp",
+        model,
+        _profile(link_measured=True),
+        context_size=512,
+        runtime_id="llama.cpp",
         supported_strategies=frozenset({ParallelStrategy.LAYER_SPLIT}),
     )
     layer = next(row for row in plan.candidates if row.strategy is ParallelStrategy.LAYER_SPLIT)
@@ -113,7 +116,10 @@ def test_parallel_plan_rejects_memory_and_explanation_never_claims_validation(tm
     model = tmp_path / "tiny.gguf"
     _model(model)
     plan = ParallelPlacementPlanner().plan(
-        model, _profile(low_vram=True), context_size=512, runtime_id="llama.cpp",
+        model,
+        _profile(low_vram=True),
+        context_size=512,
+        runtime_id="llama.cpp",
         supported_strategies=frozenset({ParallelStrategy.LAYER_SPLIT}),
     )
     layer = next(row for row in plan.candidates if row.strategy is ParallelStrategy.LAYER_SPLIT)
