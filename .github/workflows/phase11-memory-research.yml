@@ -4,6 +4,11 @@ on:
   workflow_dispatch:
   push:
     branches: [codex/phase11-memory-research-run]
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/phase11-memory-research.yml
+      - scripts/run_phase11_memory_research.py
 permissions:
   contents: read
 jobs:
