@@ -1,0 +1,179 @@
+{
+  "acceptance_telemetry": "not exposed by the approved runtime API",
+  "frozen_sampling": {
+    "max_tokens": 32,
+    "seed": 3407,
+    "temperature": 0.0
+  },
+  "generated_tokens": [
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32,
+    32
+  ],
+  "independent_confirmation": {
+    "repetitive": {
+      "ci95_seconds": [
+        0.28341736256010336,
+        0.29764902643983987
+      ],
+      "deterministic_output_equivalence": true,
+      "difference": "standard end-to-end seconds minus warm prefix-cache seconds; positive favors cache",
+      "mean_seconds": 0.2905331944999716,
+      "per_block_seconds": [
+        0.2941637209999044,
+        0.28690266800003883
+      ],
+      "samples": 2
+    },
+    "shared_document_prefix": {
+      "ci95_seconds": [
+        0.33065553892000027,
+        0.3435592890800035
+      ],
+      "deterministic_output_equivalence": true,
+      "difference": "standard end-to-end seconds minus warm prefix-cache seconds; positive favors cache",
+      "mean_seconds": 0.3371074140000019,
+      "per_block_seconds": [
+        0.33381564100000105,
+        0.3403991870000027
+      ],
+      "samples": 2
+    }
+  },
+  "overall": {
+    "ci95_seconds": [
+      0.29158907695102787,
+      0.3482167779239793
+    ],
+    "deterministic_output_equivalence": true,
+    "difference": "standard end-to-end seconds minus warm prefix-cache seconds; positive favors cache",
+    "mean_seconds": 0.3199029274375036,
+    "per_block_seconds": [
+      0.29552652000006674,
+      0.25191764899989266,
+      0.2898489349998954,
+      0.3057101760000478,
+      0.2050160709999318,
+      0.3204652320000605,
+      0.2937030200000663,
+      0.2650144740000542,
+      0.36365642199996273,
+      0.3355819910000264,
+      0.3270952780000016,
+      0.36227689100007865,
+      0.32770778200006134,
+      0.4558382239999901,
+      0.33530826899993826,
+      0.38377990499998305
+    ],
+    "samples": 16
+  },
+  "paired_blocks_per_workload": 8,
+  "peak_memory_bytes": 685944832,
+  "per_workload": {
+    "repetitive": {
+      "ci95_seconds": [
+        0.25295313245874146,
+        0.3038473867912624
+      ],
+      "deterministic_output_equivalence": true,
+      "difference": "standard end-to-end seconds minus warm prefix-cache seconds; positive favors cache",
+      "mean_seconds": 0.2784002596250019,
+      "per_block_seconds": [
+        0.29552652000006674,
+        0.25191764899989266,
+        0.2898489349998954,
+        0.3057101760000478,
+        0.2050160709999318,
+        0.3204652320000605,
+        0.2937030200000663,
+        0.2650144740000542
+      ],
+      "samples": 8
+    },
+    "shared_document_prefix": {
+      "ci95_seconds": [
+        0.33144553283268263,
+        0.3913656576673279
+      ],
+      "deterministic_output_equivalence": true,
+      "difference": "standard end-to-end seconds minus warm prefix-cache seconds; positive favors cache",
+      "mean_seconds": 0.36140559525000526,
+      "per_block_seconds": [
+        0.36365642199996273,
+        0.3355819910000264,
+        0.3270952780000016,
+        0.36227689100007865,
+        0.32770778200006134,
+        0.4558382239999901,
+        0.33530826899993826,
+        0.38377990499998305
+      ],
+      "samples": 8
+    }
+  },
+  "protocol": "phase10-decoding-cache-confirmation-v3",
+  "quality": "paired deterministic output hashes are required for quality preservation",
+  "sampling": "identical adapter defaults; cache arm performs one same-prefix warmup"
+}

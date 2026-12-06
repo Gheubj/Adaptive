@@ -1,0 +1,16 @@
+{
+  "binaries": {
+    "llama.cpp": "007b149ec0234801bfcf831ba31bbf9df5d1bf569b03e627ba530e7a010816e5"
+  },
+  "llama_revision": "a300a9c33462f23d9d61e951650d249486f2b0f6",
+  "method": "pinned executable --help plus successful real activation",
+  "ngram_flag_detection": {
+    "llama.cpp": {
+      "--lookup-ngram-max": false,
+      "--lookup-ngram-min": false
+    }
+  },
+  "prefix_cache": "candidate: request-level cache_prompt; validation requires a real warm request",
+  "prior_ik_ngram_result": "run 47648351069 built the approved ik_llama.cpp revision and found both n-gram flags unavailable; this prefix-cache experiment therefore rebuilds only the runtime under test.",
+  "prompt_lookup": "not enabled: no separate verified interface in the approved builds"
+}

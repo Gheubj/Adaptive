@@ -64,11 +64,15 @@ workloads: the local host remains memory-constrained and needs its own validated
 auto-selection can use a second runtime. See `docs/reports/PHASE_07_REPORT.md` for provenance,
 durable raw evidence, results and limitations.
 
-Phase 10 completed a real GitHub-hosted CPU experiment in Actions run
-`47663586976`. Warm request-level prefix caching reduced paired latency in all
-four workloads and was independently confirmed, but the repetitive workload did
-not preserve exact output equivalence. This is a research NO-GO, not a general
-acceleration claim or an automatic default. Exact fingerprint-bound evidence
-can activate only the matching verified shared-prefix workload; mismatched or
-unprofitable telemetry falls back to standard decoding. See
-`docs/reports/PHASE_10_REPORT.md`; Phase 8 and Phase 9 gates are unchanged.
+Phase 10 completed real GitHub-hosted CPU research in Actions runs
+`47663586976` and `47666272057`. The final controlled confirmation found a
+cache-associated warm-request latency benefit and exact repeated output
+equivalence for the two tested workloads. However, the approved runtime API did
+not expose cached-token reuse telemetry or token IDs, so the required internal
+cache mechanism cannot be verified. This is a research NO-GO -- experimental
+only, not a general acceleration claim or an automatic default. Exact
+fingerprint-bound evidence can activate only the matching verified
+shared-prefix workload; mismatched or unprofitable telemetry falls back to
+standard decoding. See `docs/reports/PHASE_10_REPORT.md` and
+`docs/decisions/ADR-0025-phase10-experimental-prefix-cache-closure.md`; Phase
+8 and Phase 9 gates are unchanged.

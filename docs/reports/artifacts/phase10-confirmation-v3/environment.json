@@ -1,0 +1,20 @@
+{
+  "cpu_count": 4,
+  "disk_free_bytes": 92240015360,
+  "github_hosted_runner": true,
+  "machine": "x86_64",
+  "phase10_protocol": "phase10-decoding-cache-confirmation-v3",
+  "platform": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.39",
+  "ram_available_bytes": 15479353344,
+  "requirements": {
+    "build_jobs": 1,
+    "context_length": 2048,
+    "disk_free_bytes": 8589934592,
+    "ram_available_bytes": 4294967296,
+    "swap_free_bytes": 1073741824,
+    "threads": 1
+  },
+  "status": "ready",
+  "swap_free_bytes": 5368700928,
+  "temporary_swap_provisioned": true
+}
