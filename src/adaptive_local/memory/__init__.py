@@ -1,6 +1,10 @@
 """Conservative, evidence-aware local inference memory planning."""
 
-from adaptive_local.memory.engine import LargeModelMode, MemoryEstimator
+from adaptive_local.memory.engine import (
+    LargeModelMode,
+    MemoryEstimator,
+    admission_request_from_estimate,
+)
 from adaptive_local.memory.schemas import (
     CalibrationResult,
     MemoryEstimate,
@@ -12,6 +16,7 @@ from adaptive_local.memory.schemas import (
 )
 
 __all__ = [
+    "admission_request_from_estimate",
     "CalibrationResult",
     "LargeModelMode",
     "MemoryEstimate",

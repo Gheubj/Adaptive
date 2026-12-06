@@ -1,8 +1,11 @@
+import pytest
+
 from adaptive_local.memory import (
     LargeModelMode,
     MemoryEstimator,
     MemoryObservation,
     ModelMemoryRequest,
+    admission_request_from_estimate,
 )
 
 
@@ -64,3 +67,11 @@ def test_calibration_requires_independent_runs_and_never_reduces_estimate():
     assert result.calibrated
     assert result.multiplier == 1.25
     assert not MemoryEstimator.calibrate(observations[:1]).calibrated
+
+
+def test_only_safe_estimates_can_enter_existing_admission_controller():
+    safe = MemoryEstimator().estimate(_request())
+    assert admission_request_from_estimate("one", safe).estimated_memory_bytes == safe.ram_bytes
+    unsafe = MemoryEstimator().estimate(_request(available_ram_bytes=1))
+    with pytest.raises(ValueError, match="unsafe"):
+        admission_request_from_estimate("two", unsafe)

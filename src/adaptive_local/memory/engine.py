@@ -11,6 +11,7 @@ from adaptive_local.memory.schemas import (
     MemoryPlan,
     ModelMemoryRequest,
 )
+from adaptive_local.resources.schemas import AdmissionRequest
 
 
 class MemoryEstimator:
@@ -156,3 +157,10 @@ class LargeModelMode:
                 "runtime performance still requires measurement",
             ),
         )
+
+
+def admission_request_from_estimate(request_id: str, estimate: MemoryEstimate) -> AdmissionRequest:
+    """Bridge only a safe RAM estimate into the existing reservation system."""
+    if not estimate.safe_for_admission or estimate.ram_bytes is None:
+        raise ValueError(f"memory admission is unsafe: {estimate.reason}")
+    return AdmissionRequest(request_id=request_id, estimated_memory_bytes=estimate.ram_bytes)
