@@ -1,49 +1,49 @@
 # Phase 10 — Advanced Decoding & Caching
 
-## Status
+## Decision
 
-**PHASE 10 BLOCKED — RESEARCH WORKFLOW IS NOT DISPATCHABLE FROM THE UNMERGED PR**
+**PHASE 10 RESEARCH NO-GO — MEASURED BENEFIT NOT CONFIRMED FOR SAFE GENERAL ENABLEMENT.**
 
-## Implemented boundaries
+The GitHub-hosted CPU experiment observed a substantial warm server-side prefix-cache latency reduction, but the repetitive workload did not preserve deterministic output equivalence. Adaptive therefore does not enable this optimization generally or claim a Phase 10 acceleration GO.
 
-- Compatibility records cover draft-model, n-gram, prompt lookup, EAGLE, MTP,
-  DFlash, prefix/radix caching, chunked prefill, continuous batching, optimized
-  attention and CUDA graphs.
-- The baseline registry verifies only standard decoding. Every other technique
-  remains unknown until exact runtime/model/tokenizer evidence exists.
-- Compatibility and profitability are separate permissions. A verified
-  capability may permit a bounded experiment, but automatic enablement also
-  requires a matching reviewed evidence record for the exact runtime binary,
-  model, workload and configuration fingerprints.
-- The controller falls back for low acceptance, missing speedup, a mismatched
-  record or any quality uncertainty. It does not alter sampling parameters.
-- Prefix-cache metadata is bounded, session/model/template isolated and has
-  explicit invalidation. It does not imply runtime cache support.
+## Reproducible experiment
 
-## Prepared real experiment
+GitHub Actions [run 47663586976](https://github.com/Gheubj/Adaptive/actions/runs/47663586976) executed `phase10-decoding-cpu-v2` at commit `6e340790d232c3b21073583598221b3cd3deeb5a`. The GitHub-hosted Linux x86_64 runner had 4 CPUs, 14.66 GiB available RAM, 5 GiB temporary runner-only swap and 82.7 GiB free disk.
 
-`phase10-decoding-research.yml` is a manually triggered, isolated GitHub-hosted
-Linux workflow. It reuses the previously approved Qwen GGUF and pinned
-llama.cpp / ik_llama.cpp revisions, creates temporary runner-only swap, builds
-with one job, verifies the model hash, probes runtime flags, and uploads only
-sanitized evidence.
+It built pinned llama.cpp `a300a9c33462f23d9d61e951650d249486f2b0f6` at one job; server SHA-256: `007b149ec0234801bfcf831ba31bbf9df5d1bf569b03e627ba530e7a010816e5`. The reviewed Qwen GGUF was hash-verified. Every workload used context 2048, one thread, temperature 0, seed 3407 and max 32 tokens.
 
-The experiment performs eight AB/BA pairs of standard and n-gram lookup
-decoding when the pinned executable accepts both lookup flags. It records token
-counts, TTFT, TPOT, prefill/decode rates, end-to-end latency, output hashes and
-non-empty quality checks. Prompt lookup and runtime prefix caching remain
-disabled unless a reviewed runtime-level interface is both detected and
-activated successfully.
+The protocol ran eight randomized AB/BA pairs and two confirmation pairs. It compared a fresh standard request with a same-prefix warm request using llama.cpp's request-level `cache_prompt`. Peak process-tree RSS was 600.5 MiB. This is a warm prefix-cache measurement, not speculative decoding.
 
-No real measurement is recorded yet. GitHub returned HTTP 404 when dispatching
-the new workflow from this PR branch: GitHub Actions exposes `workflow_dispatch`
-only for workflow definitions already present on the default branch. Merging is
-not authorized, so placing this workflow on `main` solely to run it would violate
-the release restrictions. This is an infrastructure limitation, not evidence
-that an optimization works or fails.
+The earlier run 47648351069 built both approved runtimes and found neither `--lookup-ngram-min` nor `--lookup-ngram-max`; n-gram and a distinct prompt-lookup interface remain unverified and disabled.
 
-## Retained gate
+## Results
 
-Phase 10 may report GO only after real end-to-end acceleration, unchanged
-sampling and quality, and verified adaptive fallback. Phase 8 and 9 gates stay
-unchanged under ADR-0024.
+Values are standard end-to-end seconds minus warm-cache seconds; positive favours the cache. Intervals are paired normal 95% CIs.
+
+| Workload | Pairs | Difference, seconds (95% CI) | Exact output hashes | Confirmation |
+|---|---:|---:|---|---:|
+| Repetitive | 8 | 0.323 (0.303, 0.343) | **No** | 0.345 (0.331, 0.360), no |
+| Shared document prefix | 8 | 0.333 (0.316, 0.351) | Yes | 0.349 (0.300, 0.398), yes |
+| Long prompt | 8 | 1.141 (1.120, 1.162) | Yes | 1.161 (1.052, 1.271), yes |
+| General | 8 | 0.324 (0.307, 0.342) | Yes | 0.322 (0.294, 0.351), yes |
+
+Generated token counts were recorded for every request: 32 repetitive/shared, 26 long-prompt and 24 general. Decode throughput remained about 37–41 tokens/s; the observed benefit came from prefill/TTFT. Speculative acceptance telemetry is unavailable from this runtime API.
+
+## Boundaries and gate
+
+- `cache_prompt` is sent only after explicit runtime configuration; its default remains `false`.
+- The controller stores evidence per exact workload/configuration fingerprint. It activated only the verified shared-prefix fingerprint and fell back to standard decoding for deliberately unprofitable telemetry.
+- No evidence is generalized to a different prompt, model, binary, hardware or configuration.
+- Sanitized raw JSONL, build identity, environment manifest, controller trace and statistical analysis are retained in GitHub artifact `phase10-decoding-research-47663586976`; no model, source tree, cache, swap file, secret, username or local path was uploaded.
+
+| Requirement | Status |
+|---|---|
+| Real runtime-level prefix-cache activation | PASS |
+| Eight paired blocks and independent confirmation | PASS |
+| Frozen sampling, tokens, RSS and uncertainty | PASS |
+| Exact production evidence selection and fallback | PASS |
+| Unchanged quality for all workloads | **FAIL** — repetitive output hashes differ |
+| Safe automatic general enablement | BLOCKED by quality failure |
+| Original Phase 10 acceleration gate | **NO-GO** |
+
+This runner-specific result must not be extrapolated to other hardware or models. Phase 8 and Phase 9 gates remain unchanged.

@@ -15,7 +15,7 @@ Status: **SOFTWARE ACCEPTED / EXPERIMENTAL VALIDATION DEFERRED**
 | 7 | Multi-Runtime Intelligence | GO — corrected eight-pair real validation passed on the recorded GitHub-hosted Linux CPU runner |
 | 8 | Heterogeneous Computing | NOT STARTED |
 | 9 | Multi-GPU Optimization | NOT STARTED |
-| 10 | Advanced Decoding & Caching | SOFTWARE FOUNDATION — REAL ACCELERATION VALIDATION PENDING |
+| 10 | Advanced Decoding & Caching | RESEARCH NO-GO — warm prefix-cache benefit measured, but one workload failed output equivalence |
 | 11 | Advanced Memory Engine | NOT STARTED |
 | 12 | Quantization Toolkit | NOT STARTED |
 | 13 | Adaptive Kernels | NOT STARTED |
@@ -64,9 +64,11 @@ workloads: the local host remains memory-constrained and needs its own validated
 auto-selection can use a second runtime. See `docs/reports/PHASE_07_REPORT.md` for provenance,
 durable raw evidence, results and limitations.
 
-Phase 10 software work is owner-authorized from stable main while Phase 8 and
-Phase 9 hardware gates remain pending. The PR now contains exact-evidence
-gating, a guarded llama.cpp n-gram execution path, and an isolated real
-research workflow. No acceleration claim is made: GitHub cannot dispatch this
-new workflow while it exists only on the unmerged PR branch. The original real
-end-to-end gate is retained in `docs/reports/PHASE_10_REPORT.md` and ADR-0024.
+Phase 10 completed a real GitHub-hosted CPU experiment in Actions run
+`47663586976`. Warm request-level prefix caching reduced paired latency in all
+four workloads and was independently confirmed, but the repetitive workload did
+not preserve exact output equivalence. This is a research NO-GO, not a general
+acceleration claim or an automatic default. Exact fingerprint-bound evidence
+can activate only the matching verified shared-prefix workload; mismatched or
+unprofitable telemetry falls back to standard decoding. See
+`docs/reports/PHASE_10_REPORT.md`; Phase 8 and Phase 9 gates are unchanged.
