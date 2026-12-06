@@ -83,6 +83,27 @@ def test_runtime_validate_metadata_and_generate(tmp_path, monkeypatch):
     process.terminate.assert_called_once()
 
 
+def test_runtime_sends_cache_prompt_only_when_explicitly_enabled(tmp_path):
+    executable = tmp_path / "llama-server"
+    executable.write_text("binary")
+    model_path = tmp_path / "model.gguf"
+    model_path.write_text("weights")
+    model = LocalModel("model", model_path)
+    request = GenerationRequest("shared prefix")
+
+    standard = LlamaCppAdapter(executable)
+    standard.model = model
+    standard.process = Mock()
+    standard.process.poll.return_value = None
+    cached = LlamaCppAdapter(executable, cache_prompt=True)
+    cached.model = model
+    cached.process = Mock()
+    cached.process.poll.return_value = None
+
+    assert standard._payload(request, stream=False)["cache_prompt"] is False
+    assert cached._payload(request, stream=False)["cache_prompt"] is True
+
+
 def test_runtime_reports_crash_during_load(tmp_path, monkeypatch):
     runtime, model = setup_runtime(tmp_path)
     process = Mock()

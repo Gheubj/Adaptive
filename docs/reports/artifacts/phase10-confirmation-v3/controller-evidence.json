@@ -1,0 +1,23 @@
+{
+  "all_workload_fingerprints": {
+    "repetitive": "82dda8a3d888cc88c4406ce4f1f124a6e1876b67179502fcfb679dc93cc59194",
+    "shared_document_prefix": "edce51186fdfe8842a9a39be0f5fb6910006a6a34595ad5a4fd3dca4826c2ad7"
+  },
+  "automatic_activation": {
+    "enabled": true,
+    "experiment_permitted": true,
+    "optimization": "prefix_cache",
+    "reason": "exact verified compatibility and profitable evidence",
+    "speculation_length": null
+  },
+  "configuration_fingerprint": "22627d356b3257b78c4a6d64476ac5538367e62b5210c5fca0ab5ec936719a79",
+  "target_workload": "shared_document_prefix",
+  "unprofitable_fallback": {
+    "enabled": false,
+    "experiment_permitted": false,
+    "optimization": "standard",
+    "reason": "fallback to standard decoding: no measured end-to-end benefit over standard decoding",
+    "speculation_length": null
+  },
+  "workload_fingerprint": "edce51186fdfe8842a9a39be0f5fb6910006a6a34595ad5a4fd3dca4826c2ad7"
+}
