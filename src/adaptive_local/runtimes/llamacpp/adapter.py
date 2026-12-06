@@ -76,6 +76,9 @@ class LlamaCppAdapter(RuntimeAdapter):
         device_ids: tuple[str, ...] = (),
         gpu_layers: int = 0,
         cuda_verified: bool = False,
+        multi_gpu_verified: bool = False,
+        split_mode: str = "none",
+        tensor_split: tuple[float, ...] = (),
         load_timeout_seconds: float = 60,
         runtime_id: str = "llama.cpp",
     ):
@@ -92,6 +95,9 @@ class LlamaCppAdapter(RuntimeAdapter):
         self.device_ids = device_ids
         self.gpu_layers = gpu_layers
         self.cuda_verified = cuda_verified
+        self.multi_gpu_verified = multi_gpu_verified
+        self.split_mode = split_mode
+        self.tensor_split = tensor_split
         self.load_timeout_seconds = load_timeout_seconds
         self.runtime_id = runtime_id
         self.process: subprocess.Popen[str] | None = None
@@ -137,6 +143,20 @@ class LlamaCppAdapter(RuntimeAdapter):
                 ),
                 limitation="not enabled without verified CUDA runtime evidence",
             ),
+            RuntimeCapability(
+                capability_id="multi-gpu-placement",
+                status=(
+                    SupportStatus.VERIFIED
+                    if self.backend == "cuda" and self.cuda_verified and self.multi_gpu_verified
+                    else SupportStatus.UNKNOWN
+                ),
+                evidence=(
+                    ("requires exact binary, device and effective-placement evidence",)
+                    if self.backend == "cuda"
+                    else ()
+                ),
+                limitation="never enabled solely from executable discovery or CUDA availability",
+            ),
         )
 
     def owned_process_identity(self) -> tuple[OwnedProcessRegistry, OwnedProcess] | None:
@@ -157,8 +177,12 @@ class LlamaCppAdapter(RuntimeAdapter):
             unsupported.append("gpu_layers")
         if config.backend == "cpu" and config.device_ids:
             unsupported.append("device_ids")
-        if len(config.device_ids) > 1:
+        if len(config.device_ids) > 1 and not self.multi_gpu_verified:
             unsupported.append("device_ids")
+        if config.split_mode != "none" and not self.multi_gpu_verified:
+            unsupported.append("split_mode")
+        if config.split_mode not in {"none", "layer", "tensor"}:
+            unsupported.append("split_mode")
         for name in ("flash_attention", "kv_cache_type"):
             if getattr(config, name) is not None:
                 unsupported.append(name)
@@ -166,6 +190,8 @@ class LlamaCppAdapter(RuntimeAdapter):
             "backend": config.backend,
             "device_ids": config.device_ids,
             "gpu_layers": config.gpu_layers,
+            "split_mode": config.split_mode,
+            "tensor_split": config.tensor_split,
             "cpu_threads": config.cpu_threads,
             "context_size": config.context_size,
             "batch_size": config.batch_size,
@@ -337,7 +363,19 @@ class LlamaCppAdapter(RuntimeAdapter):
                 )
             command.extend(("--gpu-layers", str(self.gpu_layers)))
             if self.device_ids:
-                command.extend(("--device", self.device_ids[0]))
+                command.extend(("--device", ",".join(self.device_ids)))
+            if len(self.device_ids) > 1:
+                if not self.multi_gpu_verified:
+                    raise UnsupportedCapabilityError(
+                        "multi-GPU placement is not verified for this runtime"
+                    )
+                if self.split_mode == "layer":
+                    command.extend(("--split-mode", "layer"))
+                elif self.split_mode == "tensor":
+                    command.extend(("--split-mode", "tensor"))
+                    command.extend(("--tensor-split", ",".join(map(str, self.tensor_split))))
+                else:
+                    raise UnsupportedCapabilityError("multi-GPU requires an explicit split mode")
         self.process = subprocess.Popen(
             command,
             stdout=subprocess.DEVNULL,
@@ -389,6 +427,8 @@ class LlamaCppAdapter(RuntimeAdapter):
                         "backend": self.backend,
                         "device_ids": self.device_ids,
                         "gpu_layers": self.gpu_layers,
+                        "split_mode": self.split_mode,
+                        "tensor_split": self.tensor_split,
                         "observed_gpu_layers": observed_layers,
                         "placement_readback": (
                             "runtime_stderr" if observed_layers is not None else "unavailable"

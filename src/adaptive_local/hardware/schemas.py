@@ -177,6 +177,32 @@ class DeviceTopology(FrozenModel):
     evidence: tuple[MeasurementEvidence, ...] = ()
 
 
+class InterDeviceLink(FrozenModel):
+    """A directional link between two accelerators.
+
+    Discovery alone is not a throughput claim: measured and theoretical values
+    are deliberately stored separately.
+    """
+
+    source_device_id: str
+    target_device_id: str
+    interconnect: str | None = None
+    p2p_status: AvailabilityStatus = AvailabilityStatus.UNKNOWN
+    theoretical_bandwidth_bytes_per_second: float | None = Field(default=None, ge=0)
+    measured_bandwidth_bytes_per_second: float | None = Field(default=None, ge=0)
+    measured_latency_seconds: float | None = Field(default=None, ge=0)
+    numa_distance: int | None = Field(default=None, ge=0)
+    evidence: tuple[MeasurementEvidence, ...] = ()
+
+
+class CollectiveRuntimeInfo(FrozenModel):
+    runtime: Literal["nccl", "rccl"]
+    availability_status: AvailabilityStatus = AvailabilityStatus.UNKNOWN
+    version: str | None = None
+    evidence: tuple[MeasurementEvidence, ...] = ()
+    limitation: str | None = None
+
+
 class CapabilityRecord(FrozenModel):
     capability_id: Literal["cpu", "cuda", "rocm", "vulkan", "metal", "sycl", "openvino"]
     device_id: str | None = None
@@ -253,6 +279,8 @@ class HardwareProfile(FrozenModel):
     system: SystemInfo
     drivers: tuple[DriverInfo, ...] = ()
     topology: tuple[DeviceTopology, ...] = ()
+    interconnects: tuple[InterDeviceLink, ...] = ()
+    collective_runtimes: tuple[CollectiveRuntimeInfo, ...] = ()
     capabilities: tuple[CapabilityRecord, ...] = ()
     fingerprint: HardwareFingerprint
     snapshot: ResourceSnapshot

@@ -14,7 +14,7 @@ Status: **SOFTWARE ACCEPTED / EXPERIMENTAL VALIDATION DEFERRED**
 | 6 | Model Hub & Hugging Face | GO — END-TO-END ACCEPTANCE PASSED |
 | 7 | Multi-Runtime Intelligence | GO — corrected eight-pair real validation passed on the recorded GitHub-hosted Linux CPU runner |
 | 8 | Heterogeneous Computing | SOFTWARE READY — HARDWARE VALIDATION PENDING |
-| 9 | Multi-GPU Optimization | NOT STARTED |
+| 9 | Multi-GPU Optimization | SOFTWARE READY — MULTI-GPU HARDWARE VALIDATION PENDING |
 | 10 | Advanced Decoding & Caching | NOT STARTED |
 | 11 | Advanced Memory Engine | NOT STARTED |
 | 12 | Quantization Toolkit | NOT STARTED |
@@ -69,3 +69,9 @@ It separates dedicated VRAM from shared RAM, rejects GPU layer offload without v
 evidence and sufficient live reserves, and preserves an explicit eight-pair real benchmark protocol.
 The mandatory real hybrid gate is pending on an approved CUDA-capable tester; see
 `docs/PLACEMENT_SPEC.md` and `docs/reports/PHASE_08_REPORT.md`.
+
+Phase 9 software work is authorized in parallel while the Phase 8 external
+hardware gate remains pending. Its topology-aware planner, runtime safeguards
+and frozen paired protocol are ready for a real multi-GPU host, but this is not
+a Phase 9 hardware GO. The original multi-GPU gate is retained in
+`docs/reports/PHASE_09_REPORT.md` and ADR-0023.

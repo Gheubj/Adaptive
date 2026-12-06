@@ -168,3 +168,11 @@ Decision: discovering an executable and calculating its SHA-256 marks a runtime 
 This protects automatic selection from treating a corrupt, incompatible or merely present binary as
 validated. Historical llama.cpp verification is explicitly identified as such; a future ik_llama.cpp
 build must complete its own real contract run before becoming eligible.
+
+## ADR-0023: allow Phase 9 software work while preserving Phase 8 and 9 hardware gates
+
+Decision: the owner authorized Phase 9 software development on a stacked branch while Phase 8
+external validation is pending. This does not alter either phase's original hardware acceptance
+criteria. Multi-GPU candidates stay pending until exact runtime and hardware evidence proves them;
+synthetic topology tests establish only software correctness. See
+`docs/decisions/ADR-0023-phase9-software-with-phase8-validation-pending.md`.
