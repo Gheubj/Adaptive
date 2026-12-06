@@ -7,7 +7,7 @@ from adaptive_local.decoding.compatibility import (
     DecodingOptimization,
     conservative_runtime_registry,
 )
-from adaptive_local.decoding.controller import DecodingController, DecodingDecision, DecodeTelemetry
+from adaptive_local.decoding.controller import DecodeTelemetry, DecodingController, DecodingDecision
 
 __all__ = (
     "CachePolicy",
