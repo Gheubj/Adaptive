@@ -1,6 +1,5 @@
 """Conservative CPU/GPU placement planning; plans are not performance proof."""
 
-from adaptive_local.placement.planner import PlacementPlanner
 from adaptive_local.placement.explain import explain_parallel_placement
 from adaptive_local.placement.parallel import (
     ParallelPlacementCandidate,
@@ -8,6 +7,7 @@ from adaptive_local.placement.parallel import (
     ParallelPlacementPlanner,
     ParallelStrategy,
 )
+from adaptive_local.placement.planner import PlacementPlanner
 from adaptive_local.placement.schemas import PlacementCandidate, PlacementPlan, PlacementStatus
 from adaptive_local.placement.verification import CudaVerificationEvidence, verify_cuda_runtime
 

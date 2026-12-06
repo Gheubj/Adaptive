@@ -11,11 +11,10 @@ from pathlib import Path
 
 from pydantic import Field
 
-from adaptive_local.hardware.schemas import AvailabilityStatus, HardwareProfile
+from adaptive_local.hardware.schemas import HardwareProfile
 from adaptive_local.models.gguf import inspect_gguf
 from adaptive_local.placement.schemas import (
     EvidenceQuality,
-    PlacementMemoryEstimate,
     PlacementStatus,
     StrictPlacementModel,
 )
