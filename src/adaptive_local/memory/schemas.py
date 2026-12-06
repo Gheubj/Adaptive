@@ -68,3 +68,20 @@ class MemoryPlan(_Strict):
     mode: str
     estimate: MemoryEstimate
     explanation: tuple[str, ...] = ()
+
+
+class MemoryObservation(_Strict):
+    predicted_bytes: int = Field(gt=0)
+    measured_peak_bytes: int = Field(gt=0)
+    runtime_id: str
+    runtime_binary_sha256: str
+    model_fingerprint: str
+    configuration_fingerprint: str
+    independent_run: bool
+
+
+class CalibrationResult(_Strict):
+    multiplier: float = Field(ge=1)
+    sample_count: int = Field(ge=0)
+    calibrated: bool
+    reason: str

@@ -1,4 +1,9 @@
-from adaptive_local.memory import LargeModelMode, MemoryEstimator, ModelMemoryRequest
+from adaptive_local.memory import (
+    LargeModelMode,
+    MemoryEstimator,
+    MemoryObservation,
+    ModelMemoryRequest,
+)
 
 
 def _request(**changes):
@@ -40,3 +45,22 @@ def test_large_model_mode_requires_speed_and_never_mutates_request():
     assert not LargeModelMode().plan(request).feasible
     plan = LargeModelMode().plan(request.model_copy(update={"minimum_tokens_per_second": 1.0}))
     assert plan.feasible
+
+
+def test_calibration_requires_independent_runs_and_never_reduces_estimate():
+    observations = tuple(
+        MemoryObservation(
+            predicted_bytes=100,
+            measured_peak_bytes=peak,
+            runtime_id="llama.cpp",
+            runtime_binary_sha256="a" * 64,
+            model_fingerprint="b" * 64,
+            configuration_fingerprint="c" * 64,
+            independent_run=True,
+        )
+        for peak in (110, 125)
+    )
+    result = MemoryEstimator.calibrate(observations)
+    assert result.calibrated
+    assert result.multiplier == 1.25
+    assert not MemoryEstimator.calibrate(observations[:1]).calibrated

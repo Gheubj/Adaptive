@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 from adaptive_local.memory.schemas import (
+    CalibrationResult,
     MemoryEstimate,
     MemoryEvidence,
     MemoryEvidenceKind,
+    MemoryObservation,
     MemoryPlan,
     ModelMemoryRequest,
 )
 
 
 class MemoryEstimator:
+    def __init__(self, calibration_multiplier: float = 1.0):
+        if calibration_multiplier < 1:
+            raise ValueError("calibration multiplier must not reduce a safety estimate")
+        self.calibration_multiplier = calibration_multiplier
+
     def estimate(self, request: ModelMemoryRequest) -> MemoryEstimate:
         evidence = [MemoryEvidence(kind=MemoryEvidenceKind.ESTIMATED, source="model weights")]
         kv = self._kv_bytes(request)
@@ -46,7 +53,7 @@ class MemoryEstimator:
             + request.runtime_overhead_bytes
         )
         allocator = int(base * request.allocator_overhead_ratio)
-        total = base + allocator + request.system_reserve_bytes
+        total = int((base + allocator) * self.calibration_multiplier) + request.system_reserve_bytes
         vram = int(
             (request.model_weight_bytes + kv + request.compute_buffer_bytes)
             * request.gpu_offload_fraction
@@ -82,6 +89,24 @@ class MemoryEstimator:
             reason="reserve-aware estimate is feasible"
             if safe
             else "available RAM or VRAM cannot satisfy reserve-aware estimate",
+        )
+
+    @staticmethod
+    def calibrate(observations: tuple[MemoryObservation, ...]) -> CalibrationResult:
+        valid = tuple(item for item in observations if item.independent_run)
+        if len(valid) < 2:
+            return CalibrationResult(
+                multiplier=1.0,
+                sample_count=len(valid),
+                calibrated=False,
+                reason="at least two independent runs are required",
+            )
+        multiplier = max(item.measured_peak_bytes / item.predicted_bytes for item in valid)
+        return CalibrationResult(
+            multiplier=max(1.0, multiplier),
+            sample_count=len(valid),
+            calibrated=True,
+            reason="conservative maximum independent peak ratio",
         )
 
     @staticmethod
