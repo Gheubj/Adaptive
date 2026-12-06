@@ -36,6 +36,10 @@ jobs:
       - run: python scripts/run_phase11_memory_research.py --artifact-dir phase11-memory-artifacts --work-dir "$RUNNER_TEMP/phase11-work"
       - if: always()
         uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
-        with: {name: phase11-memory-research-${{ github.run_id }}, path: phase11-memory-artifacts, if-no-files-found: error, retention-days: 30}
+        with:
+          name: phase11-memory-research-${{ github.run_id }}
+          path: phase11-memory-artifacts
+          if-no-files-found: error
+          retention-days: 30
       - if: always()
         run: sudo swapoff "$RUNNER_TEMP/phase11.swap" 2>/dev/null || true; sudo rm -f "$RUNNER_TEMP/phase11.swap"
