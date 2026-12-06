@@ -59,9 +59,7 @@ class DecodingCompatibilityRegistry(_Strict):
     tokenizer_fingerprint: str | None = None
     capabilities: tuple[DecodingCapability, ...]
 
-    def capability(
-        self, optimization: DecodingOptimization
-    ) -> DecodingCapability | None:
+    def capability(self, optimization: DecodingOptimization) -> DecodingCapability | None:
         return next((row for row in self.capabilities if row.optimization is optimization), None)
 
     def supports(
@@ -80,7 +78,8 @@ def conservative_runtime_registry(
     runtime_id: str,
     model_fingerprint: str,
     runtime_binary_sha256: str | None = None,
-    model_architecture: str | None = None, tokenizer_fingerprint: str | None = None,
+    model_architecture: str | None = None,
+    tokenizer_fingerprint: str | None = None,
 ) -> DecodingCompatibilityRegistry:
     """Create the baseline for a runtime with no verified acceleration evidence.
 

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+import math
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from adaptive_local.decoding.compatibility import (
     DecodingCompatibilityRegistry,
@@ -23,6 +25,20 @@ class DecodeTelemetry(_Strict):
     baseline_elapsed_seconds: float | None = Field(default=None, gt=0)
     draft_overhead_seconds: float = Field(default=0, ge=0)
     quality_preserved: bool | None = None
+    runtime_id: str
+    runtime_binary_sha256: str | None = None
+    model_fingerprint: str
+    workload_fingerprint: str
+    configuration_fingerprint: str
+
+    @model_validator(mode="after")
+    def validate_measurement(self) -> DecodeTelemetry:
+        values = (self.elapsed_seconds, self.draft_overhead_seconds, self.baseline_elapsed_seconds)
+        if any(value is not None and not math.isfinite(value) for value in values):
+            raise ValueError("telemetry metrics must be finite")
+        if self.accepted_tokens > self.proposed_tokens:
+            raise ValueError("accepted tokens cannot exceed proposed tokens")
+        return self
 
     @property
     def acceptance_rate(self) -> float | None:
@@ -82,6 +98,8 @@ class DecodingController:
         )
 
     def evaluate(self, telemetry: DecodeTelemetry) -> DecodingDecision:
+        if not self._matches(telemetry):
+            return self._fallback("telemetry does not match the exact compatibility evidence")
         if telemetry.optimization is DecodingOptimization.STANDARD:
             return DecodingDecision(
                 optimization=telemetry.optimization,
@@ -108,4 +126,13 @@ class DecodingController:
             optimization=DecodingOptimization.STANDARD,
             enabled=False,
             reason=f"fallback to standard decoding: {reason}",
+        )
+
+    def _matches(self, telemetry: DecodeTelemetry) -> bool:
+        return (
+            telemetry.runtime_id == self.registry.runtime_id
+            and telemetry.runtime_binary_sha256 == self.registry.runtime_binary_sha256
+            and telemetry.model_fingerprint == self.registry.model_fingerprint
+            and bool(telemetry.workload_fingerprint)
+            and bool(telemetry.configuration_fingerprint)
         )

@@ -35,6 +35,25 @@ def _registry(status: SupportStatus = SupportStatus.VERIFIED) -> DecodingCompati
     )
 
 
+def _telemetry(**changes: object) -> DecodeTelemetry:
+    values: dict[str, object] = {
+        "optimization": DecodingOptimization.NGRAM,
+        "generated_tokens": 10,
+        "proposed_tokens": 10,
+        "accepted_tokens": 9,
+        "elapsed_seconds": 1.1,
+        "baseline_elapsed_seconds": 1,
+        "quality_preserved": True,
+        "runtime_id": "llama.cpp",
+        "runtime_binary_sha256": "a" * 64,
+        "model_fingerprint": "b" * 64,
+        "workload_fingerprint": "w" * 64,
+        "configuration_fingerprint": "c" * 64,
+    }
+    values.update(changes)
+    return DecodeTelemetry(**values)
+
+
 def test_unknown_optimization_fails_closed_and_baseline_registry_has_all_techniques():
     controller = DecodingController(_registry(SupportStatus.DETECTED))
     decision = controller.choose(DecodingOptimization.NGRAM, speculation_length=4)
@@ -50,28 +69,12 @@ def test_unknown_optimization_fails_closed_and_baseline_registry_has_all_techniq
 def test_unprofitable_or_quality_changing_speculation_reverts_to_standard():
     controller = DecodingController(_registry())
     decision = controller.evaluate(
-        DecodeTelemetry(
-            optimization=DecodingOptimization.NGRAM,
-            generated_tokens=10,
-            proposed_tokens=10,
-            accepted_tokens=9,
-            elapsed_seconds=1.1,
-            baseline_elapsed_seconds=1,
-            quality_preserved=True,
-        )
+        _telemetry()
     )
     assert decision.optimization is DecodingOptimization.STANDARD
     assert "no measured" in decision.reason
     quality = controller.evaluate(
-        DecodeTelemetry(
-            optimization=DecodingOptimization.NGRAM,
-            generated_tokens=10,
-            proposed_tokens=10,
-            accepted_tokens=10,
-            elapsed_seconds=0.5,
-            baseline_elapsed_seconds=1,
-            quality_preserved=False,
-        )
+        _telemetry(accepted_tokens=10, elapsed_seconds=0.5, quality_preserved=False)
     )
     assert quality.optimization is DecodingOptimization.STANDARD
 
