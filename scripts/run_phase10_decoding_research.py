@@ -36,17 +36,16 @@ if SPEC is None or SPEC.loader is None:
 phase7 = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(phase7)
 
-PROTOCOL = "phase10-decoding-cpu-v2"
+PROTOCOL = "phase10-decoding-cache-confirmation-v3"
 SEED = 3407
 PAIRED_BLOCKS_PER_WORKLOAD = 8
 WORKLOADS = (
     ("repetitive", "Write the word adaptive eight times, separated by spaces."),
     (
         "shared_document_prefix",
-        "Document: Adaptive records evidence. Question: What does it record?",
+        "Document: Adaptive records evidence. Question: What does it record?\n"
+        "Use one concise sentence.",
     ),
-    ("long_prompt", "Evidence " * 120 + "\nSummarize the subject in one sentence."),
-    ("general", "Explain why measurements should be repeated, in one concise sentence."),
 )
 
 
@@ -92,6 +91,7 @@ def sample(
         "end_to_end_seconds": result.elapsed_seconds,
         "peak_process_tree_rss_bytes": peak_rss,
         "output_sha256": hashlib.sha256(result.text.encode()).hexdigest(),
+        "output_text": result.text,
         "output_nonempty": bool(result.text.strip()),
     }
 
@@ -131,6 +131,13 @@ def paired_analysis(rows: list[dict[str, object]]) -> dict[str, object]:
         "per_block_seconds": differences,
         "deterministic_output_equivalence": equivalent,
     }
+
+
+def first_divergence(left: str, right: str) -> int | None:
+    for index, (left_char, right_char) in enumerate(zip(left, right, strict=False)):
+        if left_char != right_char:
+            return index
+    return min(len(left), len(right)) if left != right else None
 
 
 def main() -> int:
@@ -195,13 +202,22 @@ def main() -> int:
         model = LocalModel("phase10-qwen", model_path, "Q4_K_M", file_sha256=phase7.MODEL_SHA256)
         raw: list[dict[str, object]] = []
         confirmation: list[dict[str, object]] = []
+        divergence: list[dict[str, object]] = []
 
         def run_pairs(destination: list[dict[str, object]], *, confirmation_run: bool) -> None:
             for workload, prompt in WORKLOADS:
                 for number, pair in enumerate(
                     balanced_orders(workload, confirmation=confirmation_run), start=1
                 ):
-                    for order, variant in enumerate(pair, start=1):
+
+                    def run_state(
+                        variant: str,
+                        *,
+                        warm: bool,
+                        workload: str = workload,
+                        prompt: str = prompt,
+                        number: int = number,
+                    ) -> dict[str, object]:
                         adapter = LlamaCppAdapter(
                             selected_binary,
                             threads=1,
@@ -211,32 +227,45 @@ def main() -> int:
                         adapters.append(adapter)
                         try:
                             adapter.load(model)
-                            if variant == "prefix_cache":
-                                # Populate only this newly-owned server's cache. The
-                                # recorded request is a second, same-prefix request.
+                            if warm:
                                 sample(
                                     adapter,
                                     block=f"{workload}:{number}",
-                                    variant="prefix_cache_warmup",
+                                    variant=f"{variant}_warmup",
                                     workload=workload,
                                     prompt=prompt,
                                 )
-                            item = sample(
+                            return sample(
                                 adapter,
                                 block=f"{workload}:{number}",
                                 variant=variant,
                                 workload=workload,
                                 prompt=prompt,
                             )
-                            item["order"] = order
-                            item["run"] = "confirmation" if confirmation_run else "primary"
-                            # This is cache reuse, not speculative decoding; the server
-                            # API exposes no proposed/accepted speculation counters.
-                            item["speculative_acceptance"] = None
-                            item["acceptance_telemetry"] = "not exposed by runtime API"
-                            destination.append(item)
                         finally:
                             adapter.unload()
+
+                    cold = run_state("cold_standard", warm=False)
+                    repeat = run_state("standard_repeat", warm=False)
+                    destination.extend((cold, repeat))
+                    if workload == "repetitive":
+                        divergence.append(
+                            {
+                                "block": number,
+                                "cold_equals_repeat": cold["output_sha256"]
+                                == repeat["output_sha256"],
+                                "first_divergence_character": first_divergence(
+                                    str(cold["output_text"]), str(repeat["output_text"])
+                                ),
+                            }
+                        )
+                    for order, variant in enumerate(pair, start=1):
+                        item = run_state(variant, warm=True)
+                        item["order"] = order
+                        item["run"] = "confirmation" if confirmation_run else "primary"
+                        item["speculative_acceptance"] = None
+                        item["cache_token_telemetry"] = "not exposed by runtime API"
+                        destination.append(item)
 
         run_pairs(raw, confirmation_run=False)
         run_pairs(confirmation, confirmation_run=True)
@@ -248,6 +277,7 @@ def main() -> int:
         (artifacts / "confirmation-measurements.jsonl").write_text(
             "".join(json.dumps(item, sort_keys=True) + "\n" for item in confirmation)
         )
+        write(artifacts / "repetitive-divergence.json", divergence)
         by_workload = {
             workload: paired_analysis([item for item in raw if item["workload"] == workload])
             for workload, _ in WORKLOADS
