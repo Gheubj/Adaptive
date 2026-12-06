@@ -59,6 +59,8 @@ class RuntimeConfig(StrictModel):
     device_ids: tuple[str, ...] = ()
     cpu_threads: int = Field(ge=1, le=1024)
     gpu_layers: int = Field(0, ge=0)
+    split_mode: Literal["none", "layer", "tensor"] = "none"
+    tensor_split: tuple[float, ...] = ()
     context_size: int = Field(2048, ge=128)
     batch_size: int | None = Field(default=None, ge=1)
     microbatch_size: int | None = Field(default=None, ge=1)
@@ -69,6 +71,21 @@ class RuntimeConfig(StrictModel):
     seed: int = 3407
     startup_timeout: float = Field(60, gt=0, le=600)
     request_timeout: float = Field(120, gt=0, le=3600)
+
+    @model_validator(mode="after")
+    def validate_parallel_placement(self) -> RuntimeConfig:
+        if self.split_mode == "none" and self.tensor_split:
+            raise ValueError("tensor_split requires split_mode=tensor")
+        if self.split_mode == "tensor":
+            if len(self.device_ids) < 2 or len(self.tensor_split) != len(self.device_ids):
+                raise ValueError("tensor split requires one weight per selected device")
+            if any(value <= 0 for value in self.tensor_split):
+                raise ValueError("tensor split weights must be positive")
+            if abs(sum(self.tensor_split) - 1.0) > 0.001:
+                raise ValueError("tensor split weights must sum to one")
+        if self.split_mode == "layer" and len(self.device_ids) < 2:
+            raise ValueError("layer split requires at least two selected devices")
+        return self
 
 
 class RuntimeConfigurationChangeAssessment(StrictModel):
