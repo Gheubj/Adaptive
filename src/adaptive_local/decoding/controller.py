@@ -71,7 +71,9 @@ class DecodingController:
                 optimization=requested, enabled=True, reason="standard baseline"
             )
         if not self.registry.supports(requested, speculation_length=speculation_length):
-            return self._fallback("requested optimization lacks exact verified compatibility evidence")
+            return self._fallback(
+                "requested optimization lacks exact verified compatibility evidence"
+            )
         return DecodingDecision(
             optimization=requested,
             enabled=True,
