@@ -10,6 +10,12 @@ overhead, cost per accepted token and quality status. It disables speculation
 when quality is unknown or failed, acceptance is below threshold, or measured
 end-to-end speedup is absent.
 
+Experiment authorization is not automatic-enable authorization. A runtime may
+be verified compatible enough for an explicitly invoked bounded experiment;
+automatic selection additionally requires a profitable, quality-preserving
+evidence record whose runtime binary, model, workload and configuration
+fingerprints exactly match the pending request.
+
 Prefix-cache entries are opaque handles, never response text. Keys include the
 session, model and template fingerprint plus a prefix digest. Session or model
 invalidation removes entries; unrelated sessions cannot read them. The module

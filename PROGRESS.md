@@ -65,7 +65,8 @@ auto-selection can use a second runtime. See `docs/reports/PHASE_07_REPORT.md` f
 durable raw evidence, results and limitations.
 
 Phase 10 software work is owner-authorized from stable main while Phase 8 and
-Phase 9 hardware gates remain pending. Its compatibility registry, safe
-fallback controller and session-isolated cache policy do not claim runtime
-acceleration; the original real end-to-end gate is retained in
-`docs/reports/PHASE_10_REPORT.md` and ADR-0024.
+Phase 9 hardware gates remain pending. The PR now contains exact-evidence
+gating, a guarded llama.cpp n-gram execution path, and an isolated real
+research workflow. No acceleration claim is made: GitHub cannot dispatch this
+new workflow while it exists only on the unmerged PR branch. The original real
+end-to-end gate is retained in `docs/reports/PHASE_10_REPORT.md` and ADR-0024.
