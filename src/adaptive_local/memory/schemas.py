@@ -39,6 +39,7 @@ class ModelMemoryRequest(_Strict):
     available_vram_bytes: int | None = Field(default=None, ge=0)
     gpu_offload_fraction: float = Field(default=0, ge=0, le=1)
     minimum_tokens_per_second: float | None = Field(default=None, gt=0)
+    measured_tokens_per_second: float | None = Field(default=None, gt=0)
 
     @model_validator(mode="after")
     def require_kv_shape(self) -> ModelMemoryRequest:

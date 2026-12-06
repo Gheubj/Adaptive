@@ -17,8 +17,12 @@ derive this GGUF's KV shape without independently verified architecture data.
 - RAM and VRAM are accounted separately; offload requires both to be known and
   feasible.
 - Only a safe RAM estimate may become an existing Resource Manager reservation.
-- Large Model Mode requires an explicit minimum throughput and does not mutate
-  model weights, context, sampling, or quantization.
+- Large Model Mode requires both an explicit minimum throughput and a matching
+  measured throughput value; it never claims throughput feasibility from a
+  requested threshold alone and does not mutate model weights, context,
+  sampling, or quantization.
+- GPU/VRAM placement and all memory optimizations remain experimental unless
+  separately validated on the exact runtime, model, hardware and configuration.
 
 ## Real isolated calibration
 
@@ -46,11 +50,15 @@ No sampled request had a major page fault or process I/O. All exact-answer
 checks passed; other responses were non-empty only, which is not a broad
 quality evaluation.
 
-The existing low-confidence allowance predicted 1.062 GiB at context 512 and
-1.162 GiB at context 2048. Independent validation was 46.5–49.0% below those
-predictions, with a calibration multiplier of 1.0 and zero underestimates. The
-unknown-KV production path was correctly rejected by admission and Large Model
-Mode. Sanitized per-sample evidence is in
+These measurements exercised only the **legacy low-confidence predictor**
+(`model size + context allowance + reserve`), not the complete structured
+`MemoryEstimator`. The latter correctly refuses this GGUF because independently
+verified KV dimensions were unavailable; it was therefore neither calibrated
+nor validated by this experiment. The legacy allowance predicted 1.062 GiB at
+context 512 and 1.162 GiB at context 2048. Independent validation was
+46.5–49.0% below those predictions, with a calibration multiplier of 1.0 and
+zero underestimates. The unknown-KV production path was correctly rejected by
+admission and Large Model Mode. Sanitized per-sample evidence is in
 [`PHASE_11_MEMORY_V2_RAW.json`](PHASE_11_MEMORY_V2_RAW.json); the GitHub
 artifact retains full PSS/fault/I/O evidence.
 

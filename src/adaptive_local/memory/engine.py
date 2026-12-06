@@ -138,6 +138,22 @@ class LargeModelMode:
                 estimate=estimate,
                 explanation=("minimum inference speed must be explicit",),
             )
+        if request.measured_tokens_per_second is None:
+            return MemoryPlan(
+                feasible=False,
+                mode="large-model",
+                estimate=estimate,
+                explanation=(
+                    "measured throughput is required before claiming throughput feasibility",
+                ),
+            )
+        if request.measured_tokens_per_second < request.minimum_tokens_per_second:
+            return MemoryPlan(
+                feasible=False,
+                mode="large-model",
+                estimate=estimate,
+                explanation=("measured throughput does not satisfy the explicit minimum",),
+            )
         if not estimate.safe_for_admission:
             return MemoryPlan(
                 feasible=False,
@@ -154,7 +170,7 @@ class LargeModelMode:
             estimate=estimate,
             explanation=(
                 "explicit configuration is feasible",
-                "runtime performance still requires measurement",
+                "measured throughput satisfies the explicit minimum",
             ),
         )
 

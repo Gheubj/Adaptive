@@ -43,11 +43,20 @@ def test_unknown_kv_or_runtime_components_fail_closed():
     assert not unknown_buffers.safe_for_admission
 
 
-def test_large_model_mode_requires_speed_and_never_mutates_request():
+def test_large_model_mode_requires_measured_speed_and_never_mutates_request():
     request = _request(minimum_tokens_per_second=None)
     assert not LargeModelMode().plan(request).feasible
-    plan = LargeModelMode().plan(request.model_copy(update={"minimum_tokens_per_second": 1.0}))
+    requested = request.model_copy(update={"minimum_tokens_per_second": 1.0})
+    assert not LargeModelMode().plan(requested).feasible
+    plan = LargeModelMode().plan(requested.model_copy(update={"measured_tokens_per_second": 1.0}))
     assert plan.feasible
+
+
+def test_large_model_mode_rejects_measured_throughput_below_explicit_minimum():
+    request = _request(minimum_tokens_per_second=2.0, measured_tokens_per_second=1.9)
+    plan = LargeModelMode().plan(request)
+    assert not plan.feasible
+    assert "does not satisfy" in plan.explanation[0]
 
 
 def test_calibration_requires_independent_runs_and_never_reduces_estimate():
