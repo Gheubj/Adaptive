@@ -15,7 +15,7 @@ Status: **SOFTWARE ACCEPTED / EXPERIMENTAL VALIDATION DEFERRED**
 | 7 | Multi-Runtime Intelligence | GO — corrected eight-pair real validation passed on the recorded GitHub-hosted Linux CPU runner |
 | 8 | Heterogeneous Computing | NOT STARTED |
 | 9 | Multi-GPU Optimization | NOT STARTED |
-| 10 | Advanced Decoding & Caching | NOT STARTED |
+| 10 | Advanced Decoding & Caching | SOFTWARE FOUNDATION — REAL ACCELERATION VALIDATION PENDING |
 | 11 | Advanced Memory Engine | NOT STARTED |
 | 12 | Quantization Toolkit | NOT STARTED |
 | 13 | Adaptive Kernels | NOT STARTED |
@@ -63,3 +63,9 @@ completed an actual fallback request with llama.cpp. This is not a claim about o
 workloads: the local host remains memory-constrained and needs its own validated evidence before
 auto-selection can use a second runtime. See `docs/reports/PHASE_07_REPORT.md` for provenance,
 durable raw evidence, results and limitations.
+
+Phase 10 software work is owner-authorized from stable main while Phase 8 and
+Phase 9 hardware gates remain pending. Its compatibility registry, safe
+fallback controller and session-isolated cache policy do not claim runtime
+acceleration; the original real end-to-end gate is retained in
+`docs/reports/PHASE_10_REPORT.md` and ADR-0024.

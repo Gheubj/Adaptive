@@ -168,3 +168,11 @@ Decision: discovering an executable and calculating its SHA-256 marks a runtime 
 This protects automatic selection from treating a corrupt, incompatible or merely present binary as
 validated. Historical llama.cpp verification is explicitly identified as such; a future ik_llama.cpp
 build must complete its own real contract run before becoming eligible.
+
+## ADR-0024: Phase 10 is fail-closed while Phase 8 and 9 hardware gates remain pending
+
+Decision: the owner authorized independent Phase 10 software development from
+stable main. Decoding and caching techniques need exact verified runtime/model
+evidence and quality-preserving measured benefit; otherwise Adaptive uses
+standard decoding. This preserves Phase 8, Phase 9 and Phase 10 original gates.
+See `docs/decisions/ADR-0024-phase10-software-with-pending-hardware-gates.md`.
