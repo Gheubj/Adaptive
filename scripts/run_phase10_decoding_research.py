@@ -12,12 +12,23 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import random
 import statistics
 from pathlib import Path
 
+from adaptive_local.decoding import (
+    DecodeTelemetry,
+    DecodingCapability,
+    DecodingCompatibilityRegistry,
+    DecodingController,
+    DecodingEvidence,
+    DecodingOptimization,
+)
 from adaptive_local.models import LocalModel
 from adaptive_local.runtimes.base import GenerationRequest
+from adaptive_local.runtimes.factory import create_runtime_adapter
 from adaptive_local.runtimes.llamacpp import LlamaCppAdapter
+from adaptive_local.runtimes.schemas import SupportStatus
 
 PHASE7 = Path(__file__).with_name("run_phase7_runtime_research.py")
 SPEC = importlib.util.spec_from_file_location("phase7_research", PHASE7)
@@ -26,7 +37,9 @@ if SPEC is None or SPEC.loader is None:
 phase7 = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(phase7)
 
-PROTOCOL = "phase10-decoding-cpu-v1"
+PROTOCOL = "phase10-decoding-cpu-v2"
+SEED = 3407
+PAIRED_BLOCKS_PER_WORKLOAD = 8
 WORKLOADS = (
     ("repetitive", "Write the word adaptive eight times, separated by spaces."),
     (
@@ -34,6 +47,7 @@ WORKLOADS = (
         "Document: Adaptive records evidence. Question: What does it record?",
     ),
     ("long_prompt", "Evidence " * 120 + "\nSummarize the subject in one sentence."),
+    ("code", "Write a Python function named add that returns the sum of two integers."),
     ("general", "Explain why measurements should be repeated, in one concise sentence."),
 )
 
@@ -55,8 +69,13 @@ def help_has(binary: Path, flag: str) -> bool:
 def sample(
     adapter: LlamaCppAdapter, *, block: int, variant: str, workload: str, prompt: str
 ) -> dict[str, object]:
-    result = adapter.generate_stream_measured(
-        GenerationRequest(prompt, max_tokens=32, timeout_seconds=120)
+    result, peak_rss = phase7._peak_process_tree_rss(
+        adapter,
+        lambda: adapter.generate_stream_measured(
+            GenerationRequest(
+                prompt, max_tokens=32, temperature=0.0, seed=SEED, timeout_seconds=120
+            )
+        ),
     )
     tokens = result.generated_tokens or 0
     ttft = result.first_content_seconds
@@ -73,8 +92,42 @@ def sample(
         "prefill_tokens_per_second": result.prompt_tokens_per_second,
         "decode_tokens_per_second": result.tokens_per_second,
         "end_to_end_seconds": result.elapsed_seconds,
+        "peak_process_tree_rss_bytes": peak_rss,
         "output_sha256": hashlib.sha256(result.text.encode()).hexdigest(),
         "output_nonempty": bool(result.text.strip()),
+    }
+
+
+def balanced_orders(workload: str, *, confirmation: bool = False) -> list[tuple[str, str]]:
+    """Generate an independently seeded, balanced AB/BA schedule."""
+    count = 2 if confirmation else PAIRED_BLOCKS_PER_WORKLOAD
+    orders = [("standard", "ngram")] * (count // 2) + [("ngram", "standard")] * (count // 2)
+    random.Random(f"{PROTOCOL}:{workload}:{'confirmation' if confirmation else 'primary'}").shuffle(
+        orders
+    )
+    return orders
+
+
+def paired_analysis(rows: list[dict[str, object]]) -> dict[str, object]:
+    differences: list[float] = []
+    equivalent = True
+    for block in sorted({int(item["block"]) for item in rows}):
+        pair = [item for item in rows if item["block"] == block]
+        standard = next(item for item in pair if item["variant"] == "standard")
+        ngram = next(item for item in pair if item["variant"] == "ngram")
+        differences.append(
+            float(standard["end_to_end_seconds"]) - float(ngram["end_to_end_seconds"])
+        )
+        equivalent = equivalent and standard["output_sha256"] == ngram["output_sha256"]
+    mean = statistics.fmean(differences)
+    margin = 1.96 * statistics.stdev(differences) / len(differences) ** 0.5
+    return {
+        "samples": len(differences),
+        "difference": "standard end-to-end seconds minus ngram seconds; positive favors ngram",
+        "mean_seconds": mean,
+        "ci95_seconds": [mean - margin, mean + margin],
+        "per_block_seconds": differences,
+        "deterministic_output_equivalence": equivalent,
     }
 
 
@@ -121,12 +174,20 @@ def main() -> int:
                 ),
             },
         )
-        if not all(support["llama.cpp"].values()):
+        supported_runtimes = [name for name, values in support.items() if all(values.values())]
+        if not supported_runtimes:
             write(
                 artifacts / "final-status.json",
-                {"status": "BLOCKED", "reason": "llama.cpp lookup-ngram flags unavailable"},
+                {
+                    "status": "BLOCKED",
+                    "reason": "n-gram flags unavailable in both approved runtime builds",
+                },
             )
             return 0
+        selected_runtime = (
+            "llama.cpp" if "llama.cpp" in supported_runtimes else supported_runtimes[0]
+        )
+        selected_binary = {"llama.cpp": llama, "ik_llama.cpp": ik}[selected_runtime]
         from huggingface_hub import hf_hub_download
 
         model_path = Path(
@@ -143,60 +204,152 @@ def main() -> int:
         ):
             raise RuntimeError("reviewed model provenance verification failed")
         model = LocalModel("phase10-qwen", model_path, "Q4_K_M", file_sha256=phase7.MODEL_SHA256)
-        blocks = [("standard", "ngram"), ("ngram", "standard")] * 4
         raw: list[dict[str, object]] = []
-        for number, pair in enumerate(blocks, start=1):
-            workload, prompt = WORKLOADS[(number - 1) % len(WORKLOADS)]
-            for order, variant in enumerate(pair, start=1):
-                adapter = LlamaCppAdapter(
-                    llama,
-                    threads=1,
-                    context_length=2048,
-                    lookup_ngram_min=2 if variant == "ngram" else None,
-                    lookup_ngram_max=4 if variant == "ngram" else None,
-                    verified_lookup_ngram=variant == "ngram",
-                )
-                adapters.append(adapter)
-                try:
-                    adapter.load(model)
-                    item = sample(
-                        adapter, block=number, variant=variant, workload=workload, prompt=prompt
-                    )
-                    item["order"] = order
-                    raw.append(item)
-                finally:
-                    adapter.unload()
+        confirmation: list[dict[str, object]] = []
+
+        def run_pairs(destination: list[dict[str, object]], *, confirmation_run: bool) -> None:
+            for workload, prompt in WORKLOADS:
+                for number, pair in enumerate(
+                    balanced_orders(workload, confirmation=confirmation_run), start=1
+                ):
+                    for order, variant in enumerate(pair, start=1):
+                        adapter = create_runtime_adapter(
+                            selected_runtime,
+                            selected_binary,
+                            threads=1,
+                            context_length=2048,
+                            lookup_ngram_min=2 if variant == "ngram" else None,
+                            lookup_ngram_max=4 if variant == "ngram" else None,
+                            verified_lookup_ngram=variant == "ngram",
+                        )
+                        adapters.append(adapter)
+                        try:
+                            adapter.load(model)
+                            item = sample(
+                                adapter,
+                                block=number,
+                                variant=variant,
+                                workload=workload,
+                                prompt=prompt,
+                            )
+                            item["order"] = order
+                            item["run"] = "confirmation" if confirmation_run else "primary"
+                            # llama.cpp's approved OpenAI server surface does not expose
+                            # accepted/proposed lookup-token counters. Preserve this fact
+                            # instead of fabricating an acceptance rate.
+                            item["speculative_acceptance"] = None
+                            item["acceptance_telemetry"] = "not exposed by runtime API"
+                            destination.append(item)
+                        finally:
+                            adapter.unload()
+
+        run_pairs(raw, confirmation_run=False)
+        run_pairs(confirmation, confirmation_run=True)
         if any(not item["output_nonempty"] for item in raw):
             raise RuntimeError("quality check failed: empty generated output")
         (artifacts / "raw-measurements.jsonl").write_text(
             "".join(json.dumps(item, sort_keys=True) + "\n" for item in raw)
         )
-        paired = []
-        for block in range(1, 9):
-            rows = [item for item in raw if item["block"] == block]
-            standard = next(
-                float(item["end_to_end_seconds"]) for item in rows if item["variant"] == "standard"
+        (artifacts / "confirmation-measurements.jsonl").write_text(
+            "".join(json.dumps(item, sort_keys=True) + "\n" for item in confirmation)
+        )
+        by_workload = {
+            workload: paired_analysis([item for item in raw if item["workload"] == workload])
+            for workload, _ in WORKLOADS
+        }
+        confirmation_analysis = {
+            workload: paired_analysis(
+                [item for item in confirmation if item["workload"] == workload]
             )
-            ngram = next(
-                float(item["end_to_end_seconds"]) for item in rows if item["variant"] == "ngram"
+            for workload, _ in WORKLOADS
+        }
+        overall = paired_analysis(raw)
+        workload_fingerprint = hashlib.sha256(
+            json.dumps(WORKLOADS, sort_keys=True).encode()
+        ).hexdigest()
+        configuration_fingerprint = hashlib.sha256(
+            b"threads=1:context=2048:max_tokens=32:temperature=0.0:seed=3407:ngram=2..4"
+        ).hexdigest()
+        profitable = overall["mean_seconds"] > 0 and overall["ci95_seconds"][0] > 0
+        quality = bool(overall["deterministic_output_equivalence"])
+        registry = DecodingCompatibilityRegistry(
+            runtime_id=selected_runtime,
+            runtime_binary_sha256=phase7.sha256(selected_binary),
+            model_fingerprint=phase7.MODEL_SHA256,
+            capabilities=(
+                DecodingCapability(
+                    optimization=DecodingOptimization.NGRAM,
+                    status=SupportStatus.VERIFIED,
+                    runtime_id=selected_runtime,
+                    max_speculation_length=4,
+                    evidence=("real runtime flag probe and activation",),
+                ),
+            ),
+            evidence=(
+                DecodingEvidence(
+                    optimization=DecodingOptimization.NGRAM,
+                    runtime_id=selected_runtime,
+                    runtime_binary_sha256=phase7.sha256(selected_binary),
+                    model_fingerprint=phase7.MODEL_SHA256,
+                    workload_fingerprint=workload_fingerprint,
+                    configuration_fingerprint=configuration_fingerprint,
+                    quality_preserved=quality,
+                    profitable=profitable,
+                    protocol_identity=PROTOCOL,
+                    sample_count=len(raw) // 2,
+                ),
+            ),
+        )
+        controller = DecodingController(registry)
+        activation = controller.choose(
+            DecodingOptimization.NGRAM,
+            speculation_length=4,
+            workload_fingerprint=workload_fingerprint,
+            configuration_fingerprint=configuration_fingerprint,
+        )
+        fallback = controller.evaluate(
+            DecodeTelemetry(
+                optimization=DecodingOptimization.NGRAM,
+                generated_tokens=32,
+                proposed_tokens=0,
+                accepted_tokens=0,
+                elapsed_seconds=1.0,
+                baseline_elapsed_seconds=1.0,
+                quality_preserved=quality,
+                runtime_id=selected_runtime,
+                runtime_binary_sha256=phase7.sha256(selected_binary),
+                model_fingerprint=phase7.MODEL_SHA256,
+                workload_fingerprint=workload_fingerprint,
+                configuration_fingerprint=configuration_fingerprint,
             )
-            paired.append(standard - ngram)
-        mean = statistics.fmean(paired)
-        margin = 1.96 * statistics.stdev(paired) / len(paired) ** 0.5
+        )
         write(
             artifacts / "statistical-analysis.json",
             {
                 "protocol": PROTOCOL,
-                "paired_blocks": 8,
-                "pair_difference_seconds": "standard minus ngram; positive favors ngram",
-                "mean": mean,
-                "ci95": [mean - margin, mean + margin],
-                "per_block": paired,
+                "paired_blocks_per_workload": PAIRED_BLOCKS_PER_WORKLOAD,
+                "frozen_sampling": {"temperature": 0.0, "seed": SEED, "max_tokens": 32},
+                "per_workload": by_workload,
+                "independent_confirmation": confirmation_analysis,
+                "overall": overall,
                 "sampling": (
                     "identical adapter defaults; technique changes only n-gram lookup flags"
                 ),
-                "quality": "all outputs non-empty; deterministic equivalence is not claimed",
+                "quality": (
+                    "paired deterministic output hashes are required for quality preservation"
+                ),
                 "generated_tokens": [item["generated_tokens"] for item in raw],
+                "peak_memory_bytes": max(int(item["peak_process_tree_rss_bytes"]) for item in raw),
+                "acceptance_telemetry": "not exposed by the approved runtime API",
+            },
+        )
+        write(
+            artifacts / "controller-evidence.json",
+            {
+                "workload_fingerprint": workload_fingerprint,
+                "configuration_fingerprint": configuration_fingerprint,
+                "automatic_activation": activation.model_dump(),
+                "unprofitable_fallback": fallback.model_dump(),
             },
         )
         write(
@@ -204,7 +357,7 @@ def main() -> int:
             {
                 "status": "EXPERIMENT_COMPLETE",
                 "protocol": PROTOCOL,
-                "ngram_mean_delta_seconds": mean,
+                "ngram_mean_delta_seconds": overall["mean_seconds"],
             },
         )
     except Exception as error:
