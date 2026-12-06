@@ -29,3 +29,7 @@ p95 target of at least 20% improvement, decode and end-to-end throughput degrada
 Resource management remains explicit opt-in; unmanaged inference is unchanged; unverified cgroup
 controls remain unavailable for production execution; AutoTune remains research-only. No historical
 result is changed by this addendum.
+
+## 2026-12-06 — Adaptive Ecosystem
+
+The owner approved an optional product expansion: a local API, SDK, third-party client integrations and the approved minimal Desktop design. See [Adaptive Ecosystem roadmap](ECOSYSTEM_ROADMAP.md) for milestones, dependencies and acceptance tests. The original 21-phase baseline and all gates remain unchanged. This is planning authorization only; implementation requires separate owner approval. Do not interrupt Phase 11 or pending hardware validation.
