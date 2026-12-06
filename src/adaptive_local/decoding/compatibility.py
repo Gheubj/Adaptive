@@ -49,6 +49,26 @@ class DecodingCapability(_Strict):
         )
 
 
+class DecodingEvidence(_Strict):
+    """A reviewed result from one exact optimization experiment.
+
+    A capability proves that a runtime *can* run a technique.  This record is
+    deliberately separate: it is the permission to select that technique
+    automatically for one binary, model, workload and configuration only.
+    """
+
+    optimization: DecodingOptimization
+    runtime_id: str
+    runtime_binary_sha256: str | None = None
+    model_fingerprint: str
+    workload_fingerprint: str
+    configuration_fingerprint: str
+    quality_preserved: bool
+    profitable: bool
+    protocol_identity: str
+    sample_count: int = Field(ge=1)
+
+
 class DecodingCompatibilityRegistry(_Strict):
     """Exact runtime/model records; unknown capability is never selected."""
 
@@ -58,6 +78,7 @@ class DecodingCompatibilityRegistry(_Strict):
     model_architecture: str | None = None
     tokenizer_fingerprint: str | None = None
     capabilities: tuple[DecodingCapability, ...]
+    evidence: tuple[DecodingEvidence, ...] = ()
 
     def capability(self, optimization: DecodingOptimization) -> DecodingCapability | None:
         return next((row for row in self.capabilities if row.optimization is optimization), None)
@@ -71,6 +92,26 @@ class DecodingCompatibilityRegistry(_Strict):
         if speculation_length is not None and capability.max_speculation_length is not None:
             return speculation_length <= capability.max_speculation_length
         return True
+
+    def has_matching_evidence(
+        self,
+        *,
+        optimization: DecodingOptimization,
+        workload_fingerprint: str,
+        configuration_fingerprint: str,
+    ) -> bool:
+        """Return true only for a reviewed, profitable exact experiment."""
+        return any(
+            row.optimization is optimization
+            and row.runtime_id == self.runtime_id
+            and row.runtime_binary_sha256 == self.runtime_binary_sha256
+            and row.model_fingerprint == self.model_fingerprint
+            and row.workload_fingerprint == workload_fingerprint
+            and row.configuration_fingerprint == configuration_fingerprint
+            and row.quality_preserved
+            and row.profitable
+            for row in self.evidence
+        )
 
 
 def conservative_runtime_registry(

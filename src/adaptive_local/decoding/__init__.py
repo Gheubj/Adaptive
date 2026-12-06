@@ -4,6 +4,7 @@ from adaptive_local.decoding.cache import CachePolicy, PrefixCache
 from adaptive_local.decoding.compatibility import (
     DecodingCapability,
     DecodingCompatibilityRegistry,
+    DecodingEvidence,
     DecodingOptimization,
     conservative_runtime_registry,
 )
@@ -14,6 +15,7 @@ __all__ = (
     "DecodeTelemetry",
     "DecodingCapability",
     "DecodingCompatibilityRegistry",
+    "DecodingEvidence",
     "DecodingController",
     "DecodingDecision",
     "DecodingOptimization",

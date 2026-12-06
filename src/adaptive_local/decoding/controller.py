@@ -62,6 +62,7 @@ class DecodeTelemetry(_Strict):
 class DecodingDecision(_Strict):
     optimization: DecodingOptimization
     enabled: bool
+    experiment_permitted: bool = False
     speculation_length: int | None = None
     reason: str
 
@@ -78,21 +79,54 @@ class DecodingController:
         self.minimum_acceptance_rate = minimum_acceptance_rate
 
     def choose(
-        self, requested: DecodingOptimization, *, speculation_length: int | None = None
+        self,
+        requested: DecodingOptimization,
+        *,
+        speculation_length: int | None = None,
+        workload_fingerprint: str | None = None,
+        configuration_fingerprint: str | None = None,
     ) -> DecodingDecision:
         if requested is DecodingOptimization.STANDARD:
             return DecodingDecision(
-                optimization=requested, enabled=True, reason="standard baseline"
+                optimization=requested,
+                enabled=True,
+                experiment_permitted=True,
+                reason="standard baseline",
             )
         if not self.registry.supports(requested, speculation_length=speculation_length):
             return self._fallback(
                 "requested optimization lacks exact verified compatibility evidence"
             )
+        permitted = True
+        if not workload_fingerprint or not configuration_fingerprint:
+            return DecodingDecision(
+                optimization=requested,
+                enabled=False,
+                experiment_permitted=permitted,
+                speculation_length=speculation_length,
+                reason="verified compatibility permits an experiment, not automatic enablement",
+            )
+        if not self.registry.has_matching_evidence(
+            optimization=requested,
+            workload_fingerprint=workload_fingerprint,
+            configuration_fingerprint=configuration_fingerprint,
+        ):
+            return DecodingDecision(
+                optimization=requested,
+                enabled=False,
+                experiment_permitted=permitted,
+                speculation_length=speculation_length,
+                reason=(
+                    "verified compatibility permits an experiment; "
+                    "exact profitable evidence is absent"
+                ),
+            )
         return DecodingDecision(
             optimization=requested,
             enabled=True,
+            experiment_permitted=permitted,
             speculation_length=speculation_length,
-            reason="verified compatibility; measured profitability still required",
+            reason="exact verified compatibility and profitable evidence",
         )
 
     def evaluate(self, telemetry: DecodeTelemetry) -> DecodingDecision:
@@ -102,6 +136,7 @@ class DecodingController:
             return DecodingDecision(
                 optimization=telemetry.optimization,
                 enabled=True,
+                experiment_permitted=True,
                 reason="standard baseline",
             )
         acceptance = telemetry.acceptance_rate
@@ -115,6 +150,7 @@ class DecodingController:
         return DecodingDecision(
             optimization=telemetry.optimization,
             enabled=True,
+            experiment_permitted=True,
             reason="verified compatibility and profitable quality-preserving telemetry",
         )
 
@@ -123,6 +159,7 @@ class DecodingController:
         return DecodingDecision(
             optimization=DecodingOptimization.STANDARD,
             enabled=False,
+            experiment_permitted=False,
             reason=f"fallback to standard decoding: {reason}",
         )
 
@@ -131,6 +168,9 @@ class DecodingController:
             telemetry.runtime_id == self.registry.runtime_id
             and telemetry.runtime_binary_sha256 == self.registry.runtime_binary_sha256
             and telemetry.model_fingerprint == self.registry.model_fingerprint
-            and bool(telemetry.workload_fingerprint)
-            and bool(telemetry.configuration_fingerprint)
+            and self.registry.has_matching_evidence(
+                optimization=telemetry.optimization,
+                workload_fingerprint=telemetry.workload_fingerprint,
+                configuration_fingerprint=telemetry.configuration_fingerprint,
+            )
         )

@@ -6,6 +6,7 @@ from adaptive_local.decoding import (
     DecodingCapability,
     DecodingCompatibilityRegistry,
     DecodingController,
+    DecodingEvidence,
     DecodingOptimization,
     PrefixCache,
     conservative_runtime_registry,
@@ -30,6 +31,20 @@ def _registry(status: SupportStatus = SupportStatus.VERIFIED) -> DecodingCompati
                 status=status,
                 runtime_id="llama.cpp",
                 max_speculation_length=8,
+            ),
+        ),
+        evidence=(
+            DecodingEvidence(
+                optimization=DecodingOptimization.NGRAM,
+                runtime_id="llama.cpp",
+                runtime_binary_sha256="a" * 64,
+                model_fingerprint="b" * 64,
+                workload_fingerprint="w" * 64,
+                configuration_fingerprint="c" * 64,
+                quality_preserved=True,
+                profitable=True,
+                protocol_identity="test-v1",
+                sample_count=8,
             ),
         ),
     )
@@ -73,6 +88,23 @@ def test_unprofitable_or_quality_changing_speculation_reverts_to_standard():
         _telemetry(accepted_tokens=10, elapsed_seconds=0.5, quality_preserved=False)
     )
     assert quality.optimization is DecodingOptimization.STANDARD
+
+
+def test_compatibility_permits_experiment_but_exact_evidence_controls_auto_enablement():
+    controller = DecodingController(_registry())
+    permitted = controller.choose(DecodingOptimization.NGRAM, speculation_length=4)
+    assert permitted.experiment_permitted
+    assert not permitted.enabled
+    enabled = controller.choose(
+        DecodingOptimization.NGRAM,
+        speculation_length=4,
+        workload_fingerprint="w" * 64,
+        configuration_fingerprint="c" * 64,
+    )
+    assert enabled.enabled
+    mismatch = controller.evaluate(_telemetry(workload_fingerprint="different"))
+    assert mismatch.optimization is DecodingOptimization.STANDARD
+    assert "exact compatibility" in mismatch.reason
 
 
 def test_prefix_cache_is_session_and_identity_isolated_with_invalidation():
