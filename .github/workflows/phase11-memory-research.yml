@@ -1,4 +1,5 @@
 name: Phase 11 Memory Research
+# This workflow is intentionally activated by a dedicated research-branch push.
 on:
   workflow_dispatch:
   push:
