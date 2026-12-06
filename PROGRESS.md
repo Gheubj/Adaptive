@@ -15,8 +15,8 @@ Status: **SOFTWARE ACCEPTED / EXPERIMENTAL VALIDATION DEFERRED**
 | 7 | Multi-Runtime Intelligence | GO — corrected eight-pair real validation passed on the recorded GitHub-hosted Linux CPU runner |
 | 8 | Heterogeneous Computing | NOT STARTED |
 | 9 | Multi-GPU Optimization | NOT STARTED |
-| 10 | Advanced Decoding & Caching | RESEARCH NO-GO — warm prefix-cache benefit measured, but one workload failed output equivalence |
-| 11 | Advanced Memory Engine | NOT STARTED |
+| 10 | Advanced Decoding & Caching | RESEARCH NO-GO — experimental only; mechanism telemetry unavailable |
+| 11 | Advanced Memory Engine | IN PROGRESS — conservative software foundation; real calibration pending |
 | 12 | Quantization Toolkit | NOT STARTED |
 | 13 | Adaptive Kernels | NOT STARTED |
 | 14 | Adaptive Native Runtime | NOT STARTED |
