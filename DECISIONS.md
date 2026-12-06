@@ -176,3 +176,12 @@ stable main. Decoding and caching techniques need exact verified runtime/model
 evidence and quality-preserving measured benefit; otherwise Adaptive uses
 standard decoding. This preserves Phase 8, Phase 9 and Phase 10 original gates.
 See `docs/decisions/ADR-0024-phase10-software-with-pending-hardware-gates.md`.
+
+## ADR-0027: close Phase 11 memory research as experimental-only
+
+Decision: accept the conservative estimator, admission bridge and isolated
+runner calibration, but reject automatic memory optimization. On the recorded
+CPU runner, mmap moved memory to file-backed pages while increasing RSS/PSS;
+the estimator correctly rejects unknown KV dimensions rather than guessing.
+No automatic memory profile or unsupported cache/offload mechanism is enabled.
+See `docs/decisions/ADR-0027-phase11-memory-research-closure.md`.

@@ -15,8 +15,8 @@ Status: **SOFTWARE ACCEPTED / EXPERIMENTAL VALIDATION DEFERRED**
 | 7 | Multi-Runtime Intelligence | GO — corrected eight-pair real validation passed on the recorded GitHub-hosted Linux CPU runner |
 | 8 | Heterogeneous Computing | NOT STARTED |
 | 9 | Multi-GPU Optimization | NOT STARTED |
-| 10 | Advanced Decoding & Caching | RESEARCH NO-GO — warm prefix-cache benefit measured, but one workload failed output equivalence |
-| 11 | Advanced Memory Engine | NOT STARTED |
+| 10 | Advanced Decoding & Caching | RESEARCH NO-GO — experimental only; mechanism telemetry unavailable |
+| 11 | Advanced Memory Engine | RESEARCH NO-GO — experimental only; real runner calibration complete |
 | 12 | Quantization Toolkit | NOT STARTED |
 | 13 | Adaptive Kernels | NOT STARTED |
 | 14 | Adaptive Native Runtime | NOT STARTED |
@@ -76,3 +76,11 @@ shared-prefix workload; mismatched or unprofitable telemetry falls back to
 standard decoding. See `docs/reports/PHASE_10_REPORT.md` and
 `docs/decisions/ADR-0025-phase10-experimental-prefix-cache-closure.md`; Phase
 8 and Phase 9 gates are unchanged.
+
+Phase 11 completed isolated CPU mmap calibration in GitHub Actions run
+`47694442580`. The conservative estimator produced no independent validation
+underestimates, and unknown KV architecture correctly failed closed through
+admission and Large Model Mode. However, mmap increased observed RSS/PSS on
+the tested runner while shifting pages from anonymous to file-backed memory.
+The experimental memory-saving hypothesis is therefore a research NO-GO; no
+automatic memory profile is enabled. See `docs/reports/PHASE_11_REPORT.md`.
