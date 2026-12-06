@@ -41,7 +41,9 @@ Mean end-to-end times were 1.895 s cold standard, 1.898 s warm standard and
 (95% CI 0.253–0.304) for repetitive and 0.361 s (0.331–0.391) for the shared
 document. Both confirmation intervals excluded zero. All paired cache/standard
 outputs and all repeated-standard outputs were exactly equal; no first
-divergence was observed. The simple repetitive task also remained correct.
+divergence was observed. Exact text equivalence is a reproducibility result,
+not a general task-quality proof. Separately, the predefined repetitive task
+criterion (eight requested repetitions) was satisfied in every final sample.
 
 The server API did not return a cached-token count, slot reuse counter, token
 IDs, or equivalent cache telemetry. The test therefore verifies exact generated

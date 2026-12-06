@@ -107,6 +107,55 @@ def test_compatibility_permits_experiment_but_exact_evidence_controls_auto_enabl
     assert "exact compatibility" in mismatch.reason
 
 
+def test_prefix_cache_requires_mechanism_telemetry_for_auto_enablement():
+    registry = DecodingCompatibilityRegistry(
+        runtime_id="llama.cpp",
+        runtime_binary_sha256="a" * 64,
+        model_fingerprint="b" * 64,
+        capabilities=(
+            DecodingCapability(
+                optimization=DecodingOptimization.PREFIX_CACHE,
+                status=SupportStatus.VERIFIED,
+                runtime_id="llama.cpp",
+            ),
+        ),
+        evidence=(
+            DecodingEvidence(
+                optimization=DecodingOptimization.PREFIX_CACHE,
+                runtime_id="llama.cpp",
+                runtime_binary_sha256="a" * 64,
+                model_fingerprint="b" * 64,
+                workload_fingerprint="w" * 64,
+                configuration_fingerprint="c" * 64,
+                quality_preserved=True,
+                profitable=True,
+                protocol_identity="cache-v3",
+                sample_count=8,
+                mechanism_telemetry_verified=False,
+            ),
+        ),
+    )
+    controller = DecodingController(registry)
+    choice = controller.choose(
+        DecodingOptimization.PREFIX_CACHE,
+        workload_fingerprint="w" * 64,
+        configuration_fingerprint="c" * 64,
+    )
+    assert not choice.enabled
+    assert choice.experiment_permitted
+    result = controller.evaluate(
+        _telemetry(
+            optimization=DecodingOptimization.PREFIX_CACHE,
+            proposed_tokens=0,
+            accepted_tokens=0,
+            elapsed_seconds=0.5,
+            baseline_elapsed_seconds=1.0,
+        )
+    )
+    assert result.optimization is DecodingOptimization.STANDARD
+    assert "exact compatibility" in result.reason
+
+
 def test_prefix_cache_is_session_and_identity_isolated_with_invalidation():
     cache = PrefixCache(CachePolicy(max_entries=2, max_prefix_bytes=20))
     assert cache.put(

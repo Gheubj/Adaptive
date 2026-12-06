@@ -67,6 +67,7 @@ class DecodingEvidence(_Strict):
     profitable: bool
     protocol_identity: str
     sample_count: int = Field(ge=1)
+    mechanism_telemetry_verified: bool = False
 
 
 class DecodingCompatibilityRegistry(_Strict):
@@ -110,6 +111,10 @@ class DecodingCompatibilityRegistry(_Strict):
             and row.configuration_fingerprint == configuration_fingerprint
             and row.quality_preserved
             and row.profitable
+            and (
+                optimization is not DecodingOptimization.PREFIX_CACHE
+                or row.mechanism_telemetry_verified
+            )
             for row in self.evidence
         )
 
