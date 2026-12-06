@@ -2,6 +2,9 @@ name: Phase 10 Decoding Research
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - codex/phase10-research-run
 
 permissions:
   contents: read
