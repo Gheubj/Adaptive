@@ -59,18 +59,14 @@ def test_unknown_optimization_fails_closed_and_baseline_registry_has_all_techniq
     decision = controller.choose(DecodingOptimization.NGRAM, speculation_length=4)
     assert decision.optimization is DecodingOptimization.STANDARD
     assert not decision.enabled
-    baseline = conservative_runtime_registry(
-        runtime_id="llama.cpp", model_fingerprint="c" * 64
-    )
+    baseline = conservative_runtime_registry(runtime_id="llama.cpp", model_fingerprint="c" * 64)
     assert not baseline.supports(DecodingOptimization.PREFIX_CACHE)
     assert baseline.supports(DecodingOptimization.STANDARD)
 
 
 def test_unprofitable_or_quality_changing_speculation_reverts_to_standard():
     controller = DecodingController(_registry())
-    decision = controller.evaluate(
-        _telemetry()
-    )
+    decision = controller.evaluate(_telemetry())
     assert decision.optimization is DecodingOptimization.STANDARD
     assert "no measured" in decision.reason
     quality = controller.evaluate(
@@ -94,16 +90,25 @@ def test_prefix_cache_is_session_and_identity_isolated_with_invalidation():
         )
         == "h1"
     )
-    assert cache.get(
-        session_id="b", model_fingerprint="m1", template_fingerprint="t1", prefix="shared"
-    ) is None
-    assert cache.get(
-        session_id="a", model_fingerprint="m2", template_fingerprint="t1", prefix="shared"
-    ) is None
+    assert (
+        cache.get(
+            session_id="b", model_fingerprint="m1", template_fingerprint="t1", prefix="shared"
+        )
+        is None
+    )
+    assert (
+        cache.get(
+            session_id="a", model_fingerprint="m2", template_fingerprint="t1", prefix="shared"
+        )
+        is None
+    )
     cache.invalidate_session("a")
-    assert cache.get(
-        session_id="a", model_fingerprint="m1", template_fingerprint="t1", prefix="shared"
-    ) is None
+    assert (
+        cache.get(
+            session_id="a", model_fingerprint="m1", template_fingerprint="t1", prefix="shared"
+        )
+        is None
+    )
     assert not cache.put(
         session_id="a",
         model_fingerprint="m1",

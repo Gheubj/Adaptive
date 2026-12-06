@@ -48,9 +48,7 @@ class DecodeTelemetry(_Strict):
     def cost_per_accepted_token_seconds(self) -> float | None:
         if not self.accepted_tokens:
             return None
-        return (
-            self.elapsed_seconds + self.draft_overhead_seconds
-        ) / self.accepted_tokens
+        return (self.elapsed_seconds + self.draft_overhead_seconds) / self.accepted_tokens
 
     @property
     def speedup(self) -> float | None:
