@@ -74,6 +74,7 @@ class LlamaCppAdapter(RuntimeAdapter):
         lookup_ngram_min: int | None = None,
         lookup_ngram_max: int | None = None,
         verified_lookup_ngram: bool = False,
+        cache_prompt: bool = False,
         load_timeout_seconds: float = 60,
         runtime_id: str = "llama.cpp",
     ):
@@ -95,6 +96,7 @@ class LlamaCppAdapter(RuntimeAdapter):
         self.lookup_ngram_min = lookup_ngram_min
         self.lookup_ngram_max = lookup_ngram_max
         self.verified_lookup_ngram = verified_lookup_ngram
+        self.cache_prompt = cache_prompt
         self.load_timeout_seconds = load_timeout_seconds
         self.runtime_id = runtime_id
         self.process: subprocess.Popen[str] | None = None
@@ -354,6 +356,7 @@ class LlamaCppAdapter(RuntimeAdapter):
                         "microbatch_size": self.microbatch_size,
                         "mmap": self.mmap,
                         "numa": self.numa,
+                        "cache_prompt": self.cache_prompt,
                         "host": "127.0.0.1",
                     }
                     self.lifecycle.transition(LifecycleState.READY)
@@ -375,6 +378,7 @@ class LlamaCppAdapter(RuntimeAdapter):
             "max_tokens": request.max_tokens,
             "temperature": request.temperature,
             "seed": request.seed,
+            "cache_prompt": self.cache_prompt,
             "stream": stream,
             **({"stream_options": {"include_usage": True}} if stream else {}),
         }

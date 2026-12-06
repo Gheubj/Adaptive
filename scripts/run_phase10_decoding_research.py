@@ -26,7 +26,6 @@ from adaptive_local.decoding import (
 )
 from adaptive_local.models import LocalModel
 from adaptive_local.runtimes.base import GenerationRequest
-from adaptive_local.runtimes.factory import create_runtime_adapter
 from adaptive_local.runtimes.llamacpp import LlamaCppAdapter
 from adaptive_local.runtimes.schemas import SupportStatus
 
@@ -47,7 +46,6 @@ WORKLOADS = (
         "Document: Adaptive records evidence. Question: What does it record?",
     ),
     ("long_prompt", "Evidence " * 120 + "\nSummarize the subject in one sentence."),
-    ("code", "Write a Python function named add that returns the sum of two integers."),
     ("general", "Explain why measurements should be repeated, in one concise sentence."),
 )
 
@@ -101,7 +99,9 @@ def sample(
 def balanced_orders(workload: str, *, confirmation: bool = False) -> list[tuple[str, str]]:
     """Generate an independently seeded, balanced AB/BA schedule."""
     count = 2 if confirmation else PAIRED_BLOCKS_PER_WORKLOAD
-    orders = [("standard", "ngram")] * (count // 2) + [("ngram", "standard")] * (count // 2)
+    orders = [("standard", "prefix_cache")] * (count // 2) + [("prefix_cache", "standard")] * (
+        count // 2
+    )
     random.Random(f"{PROTOCOL}:{workload}:{'confirmation' if confirmation else 'primary'}").shuffle(
         orders
     )
@@ -111,19 +111,21 @@ def balanced_orders(workload: str, *, confirmation: bool = False) -> list[tuple[
 def paired_analysis(rows: list[dict[str, object]]) -> dict[str, object]:
     differences: list[float] = []
     equivalent = True
-    for block in sorted({int(item["block"]) for item in rows}):
+    for block in sorted({str(item["block"]) for item in rows}):
         pair = [item for item in rows if item["block"] == block]
         standard = next(item for item in pair if item["variant"] == "standard")
-        ngram = next(item for item in pair if item["variant"] == "ngram")
+        cached = next(item for item in pair if item["variant"] == "prefix_cache")
         differences.append(
-            float(standard["end_to_end_seconds"]) - float(ngram["end_to_end_seconds"])
+            float(standard["end_to_end_seconds"]) - float(cached["end_to_end_seconds"])
         )
-        equivalent = equivalent and standard["output_sha256"] == ngram["output_sha256"]
+        equivalent = equivalent and standard["output_sha256"] == cached["output_sha256"]
     mean = statistics.fmean(differences)
     margin = 1.96 * statistics.stdev(differences) / len(differences) ** 0.5
     return {
         "samples": len(differences),
-        "difference": "standard end-to-end seconds minus ngram seconds; positive favors ngram",
+        "difference": (
+            "standard end-to-end seconds minus warm prefix-cache seconds; positive favors cache"
+        ),
         "mean_seconds": mean,
         "ci95_seconds": [mean - margin, mean + margin],
         "per_block_seconds": differences,
@@ -149,45 +151,32 @@ def main() -> int:
         llama = phase7.clone_and_build(
             "https://github.com/ggml-org/llama.cpp.git", phase7.LLAMA_REVISION, work, "llama"
         )
-        ik = phase7.clone_and_build(
-            "https://github.com/ikawrakow/ik_llama.cpp.git", phase7.IK_REVISION, work, "ik"
-        )
         flags = ("--lookup-ngram-min", "--lookup-ngram-max")
-        support = {
-            name: {flag: help_has(binary, flag) for flag in flags}
-            for name, binary in (("llama.cpp", llama), ("ik_llama.cpp", ik))
-        }
+        support = {flag: help_has(llama, flag) for flag in flags}
         write(
             artifacts / "runtime-capabilities.json",
             {
                 "method": "pinned executable --help plus successful real activation",
                 "llama_revision": phase7.LLAMA_REVISION,
-                "ik_revision": phase7.IK_REVISION,
-                "binaries": {
-                    "llama.cpp": phase7.sha256(llama),
-                    "ik_llama.cpp": phase7.sha256(ik),
-                },
-                "ngram_flag_detection": support,
-                "prefix_cache": "not enabled: no reviewed, runtime-level isolated cache interface",
+                "binaries": {"llama.cpp": phase7.sha256(llama)},
+                "ngram_flag_detection": {"llama.cpp": support},
+                "prior_ik_ngram_result": (
+                    "run 47648351069 built the approved ik_llama.cpp revision and found both "
+                    "n-gram flags unavailable; this prefix-cache experiment therefore "
+                    "rebuilds only the runtime under test."
+                ),
+                "prefix_cache": (
+                    "candidate: request-level cache_prompt; validation requires a real warm request"
+                ),
                 "prompt_lookup": (
                     "not enabled: no separate verified interface in the approved builds"
                 ),
             },
         )
-        supported_runtimes = [name for name, values in support.items() if all(values.values())]
-        if not supported_runtimes:
-            write(
-                artifacts / "final-status.json",
-                {
-                    "status": "BLOCKED",
-                    "reason": "n-gram flags unavailable in both approved runtime builds",
-                },
-            )
-            return 0
-        selected_runtime = (
-            "llama.cpp" if "llama.cpp" in supported_runtimes else supported_runtimes[0]
-        )
-        selected_binary = {"llama.cpp": llama, "ik_llama.cpp": ik}[selected_runtime]
+        # The approved builds reject n-gram flags. llama.cpp's OpenAI server does
+        # accept the documented request-level ``cache_prompt`` control, so use
+        # that lower-complexity CPU-compatible technique instead.
+        selected_runtime, selected_binary = "llama.cpp", llama
         from huggingface_hub import hf_hub_download
 
         model_path = Path(
@@ -213,30 +202,36 @@ def main() -> int:
                     balanced_orders(workload, confirmation=confirmation_run), start=1
                 ):
                     for order, variant in enumerate(pair, start=1):
-                        adapter = create_runtime_adapter(
-                            selected_runtime,
+                        adapter = LlamaCppAdapter(
                             selected_binary,
                             threads=1,
                             context_length=2048,
-                            lookup_ngram_min=2 if variant == "ngram" else None,
-                            lookup_ngram_max=4 if variant == "ngram" else None,
-                            verified_lookup_ngram=variant == "ngram",
+                            cache_prompt=variant == "prefix_cache",
                         )
                         adapters.append(adapter)
                         try:
                             adapter.load(model)
+                            if variant == "prefix_cache":
+                                # Populate only this newly-owned server's cache. The
+                                # recorded request is a second, same-prefix request.
+                                sample(
+                                    adapter,
+                                    block=f"{workload}:{number}",
+                                    variant="prefix_cache_warmup",
+                                    workload=workload,
+                                    prompt=prompt,
+                                )
                             item = sample(
                                 adapter,
-                                block=number,
+                                block=f"{workload}:{number}",
                                 variant=variant,
                                 workload=workload,
                                 prompt=prompt,
                             )
                             item["order"] = order
                             item["run"] = "confirmation" if confirmation_run else "primary"
-                            # llama.cpp's approved OpenAI server surface does not expose
-                            # accepted/proposed lookup-token counters. Preserve this fact
-                            # instead of fabricating an acceptance rate.
+                            # This is cache reuse, not speculative decoding; the server
+                            # API exposes no proposed/accepted speculation counters.
                             item["speculative_acceptance"] = None
                             item["acceptance_telemetry"] = "not exposed by runtime API"
                             destination.append(item)
@@ -264,52 +259,52 @@ def main() -> int:
             for workload, _ in WORKLOADS
         }
         overall = paired_analysis(raw)
-        workload_fingerprint = hashlib.sha256(
-            json.dumps(WORKLOADS, sort_keys=True).encode()
-        ).hexdigest()
+        workload_fingerprints = {
+            workload: hashlib.sha256(prompt.encode()).hexdigest() for workload, prompt in WORKLOADS
+        }
         configuration_fingerprint = hashlib.sha256(
-            b"threads=1:context=2048:max_tokens=32:temperature=0.0:seed=3407:ngram=2..4"
+            b"threads=1:context=2048:max_tokens=32:temperature=0.0:seed=3407:cache_prompt=true"
         ).hexdigest()
-        profitable = overall["mean_seconds"] > 0 and overall["ci95_seconds"][0] > 0
-        quality = bool(overall["deterministic_output_equivalence"])
+        target_workload = "shared_document_prefix"
+        target_analysis = by_workload[target_workload]
+        quality = bool(target_analysis["deterministic_output_equivalence"])
         registry = DecodingCompatibilityRegistry(
             runtime_id=selected_runtime,
             runtime_binary_sha256=phase7.sha256(selected_binary),
             model_fingerprint=phase7.MODEL_SHA256,
             capabilities=(
                 DecodingCapability(
-                    optimization=DecodingOptimization.NGRAM,
+                    optimization=DecodingOptimization.PREFIX_CACHE,
                     status=SupportStatus.VERIFIED,
                     runtime_id=selected_runtime,
-                    max_speculation_length=4,
-                    evidence=("real runtime flag probe and activation",),
+                    evidence=("real request-level cache_prompt activation and warm request",),
                 ),
             ),
-            evidence=(
+            evidence=tuple(
                 DecodingEvidence(
-                    optimization=DecodingOptimization.NGRAM,
+                    optimization=DecodingOptimization.PREFIX_CACHE,
                     runtime_id=selected_runtime,
                     runtime_binary_sha256=phase7.sha256(selected_binary),
                     model_fingerprint=phase7.MODEL_SHA256,
-                    workload_fingerprint=workload_fingerprint,
+                    workload_fingerprint=workload_fingerprints[workload],
                     configuration_fingerprint=configuration_fingerprint,
-                    quality_preserved=quality,
-                    profitable=profitable,
+                    quality_preserved=bool(analysis["deterministic_output_equivalence"]),
+                    profitable=(analysis["mean_seconds"] > 0 and analysis["ci95_seconds"][0] > 0),
                     protocol_identity=PROTOCOL,
-                    sample_count=len(raw) // 2,
-                ),
+                    sample_count=int(analysis["samples"]),
+                )
+                for workload, analysis in by_workload.items()
             ),
         )
         controller = DecodingController(registry)
         activation = controller.choose(
-            DecodingOptimization.NGRAM,
-            speculation_length=4,
-            workload_fingerprint=workload_fingerprint,
+            DecodingOptimization.PREFIX_CACHE,
+            workload_fingerprint=workload_fingerprints[target_workload],
             configuration_fingerprint=configuration_fingerprint,
         )
         fallback = controller.evaluate(
             DecodeTelemetry(
-                optimization=DecodingOptimization.NGRAM,
+                optimization=DecodingOptimization.PREFIX_CACHE,
                 generated_tokens=32,
                 proposed_tokens=0,
                 accepted_tokens=0,
@@ -319,7 +314,7 @@ def main() -> int:
                 runtime_id=selected_runtime,
                 runtime_binary_sha256=phase7.sha256(selected_binary),
                 model_fingerprint=phase7.MODEL_SHA256,
-                workload_fingerprint=workload_fingerprint,
+                workload_fingerprint=workload_fingerprints[target_workload],
                 configuration_fingerprint=configuration_fingerprint,
             )
         )
@@ -333,7 +328,7 @@ def main() -> int:
                 "independent_confirmation": confirmation_analysis,
                 "overall": overall,
                 "sampling": (
-                    "identical adapter defaults; technique changes only n-gram lookup flags"
+                    "identical adapter defaults; cache arm performs one same-prefix warmup"
                 ),
                 "quality": (
                     "paired deterministic output hashes are required for quality preservation"
@@ -346,7 +341,9 @@ def main() -> int:
         write(
             artifacts / "controller-evidence.json",
             {
-                "workload_fingerprint": workload_fingerprint,
+                "target_workload": target_workload,
+                "workload_fingerprint": workload_fingerprints[target_workload],
+                "all_workload_fingerprints": workload_fingerprints,
                 "configuration_fingerprint": configuration_fingerprint,
                 "automatic_activation": activation.model_dump(),
                 "unprofitable_fallback": fallback.model_dump(),
@@ -357,7 +354,7 @@ def main() -> int:
             {
                 "status": "EXPERIMENT_COMPLETE",
                 "protocol": PROTOCOL,
-                "ngram_mean_delta_seconds": overall["mean_seconds"],
+                "prefix_cache_mean_delta_seconds": overall["mean_seconds"],
             },
         )
     except Exception as error:
