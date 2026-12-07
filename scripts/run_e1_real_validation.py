@@ -8,19 +8,21 @@ import httpx
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--output", type=Path, required=True)
-    p.add_argument("--model", default=os.getenv("ADAPTIVE_E1_MODEL"))
-    p.add_argument("--runtime", default=os.getenv("ADAPTIVE_E1_RUNTIME"))
+    work = Path(os.environ.get("ADAPTIVE_E1_WORK", ""))
+    p.add_argument("--model", default=str(next(work.glob("model/*.gguf"), "")))
+    p.add_argument("--runtime", default=str(work / "llama"))
     args = p.parse_args(); args.output.mkdir(parents=True, exist_ok=True)
     if not args.model or not args.runtime:
         p.error("approved model and runtime paths are required")
     model, runtime = Path(args.model), Path(args.runtime)
     if not model.is_file() or not runtime.is_file():
         p.error("model/runtime artifact is unavailable")
-    registry = args.output / "registry.json"
+    private = args.output.parent / "e1-private"; private.mkdir(parents=True, exist_ok=True)
+    registry = private / "registry.json"
     registry.write_text(json.dumps({"models": [{"model_id": "approved", "path": str(model)}]}))
-    config = args.output / "adaptive.toml"
+    config = private / "adaptive.toml"
     config.write_text(f'[adaptive]\nregistry_path="{registry}"\nruntime_path="{runtime}"\n')
-    token_file = args.output / "token"
+    token_file = private / "token"
     proc = subprocess.Popen(["adaptive", "--config", str(config), "serve", "--token-file", str(token_file)])
     try:
         deadline = time.time() + 30
@@ -31,7 +33,9 @@ def main() -> int:
             start = time.perf_counter(); models = client.get("/v1/models").json()
             response = client.post("/v1/chat/completions", json={"model":"approved","messages":[{"role":"user","content":"Reply with exactly: ok"}],"max_tokens":8})
             elapsed = time.perf_counter() - start
-        (args.output / "measurements.json").write_text(json.dumps({"model_count":len(models.get("data", [])),"status":response.status_code,"latency_seconds":elapsed,"response":response.json()}, indent=2))
+        if response.status_code != 200 or len(models.get("data", [])) != 1:
+            return 1
+        (args.output / "measurements.json").write_text(json.dumps({"model_count":1,"status":200,"latency_seconds":elapsed,"output_equivalent":response.json().get("choices", [{}])[0].get("message", {}).get("content") == "ok"}, indent=2))
     finally:
         proc.terminate(); proc.wait(timeout=10)
     return 0
