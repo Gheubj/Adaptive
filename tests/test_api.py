@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from http.client import HTTPConnection
 from pathlib import Path
+
+import pytest
 
 from adaptive_local.api import ApiError, LocalApiService, load_or_create_token, make_handler
 from adaptive_local.models import LocalModel, ModelRegistry
@@ -27,7 +30,7 @@ class FakeRuntime(RuntimeAdapter):
         self.model = model
 
     def generate(self, _request: GenerationRequest) -> GenerationResult:
-        return GenerationResult("ok", 2, 1, 0.01, 100.0)
+        return GenerationResult("ok", 2, 1, 0.01, 100.0, finish_reason="stop")
 
     def stream(self, _request: GenerationRequest):
         yield "o"
@@ -37,10 +40,11 @@ class FakeRuntime(RuntimeAdapter):
         return None
 
     def unload(self) -> None:
-        return None
+        self.model = None
 
     def metadata(self) -> RuntimeMetadata:
-        return RuntimeMetadata("fake", "1", "fake", (), self.model.model_id)
+        model = getattr(self, "model", None)
+        return RuntimeMetadata("fake", "1", "fake", (), model.model_id if model else None)
 
 
 def service(tmp_path: Path) -> LocalApiService:
@@ -71,6 +75,7 @@ def test_service_openai_completion_and_stream(tmp_path: Path) -> None:
     assert result["choices"][0]["message"]["content"] == "ok"
     chunks = list(api.complete({**payload, "stream": True}))
     assert chunks[-1]["choices"][0]["finish_reason"] == "stop"
+    api.close()
 
 
 def test_partial_stream_failure_never_reports_stop(tmp_path: Path) -> None:
@@ -83,20 +88,23 @@ def test_partial_stream_failure_never_reports_stop(tmp_path: Path) -> None:
     model_path.write_bytes(b"model")
     api = LocalApiService(
         ModelRegistry((LocalModel("tiny", model_path),)),
-        lambda _model: Broken(), token="t" * 40, available_bytes=2 * 1024**3
+        lambda _model: Broken(),
+        token="t" * 40,
+        available_bytes=2 * 1024**3,
     )
-    chunks = list(
-        api.complete(
-            {"model": "tiny", "messages": [{"role": "user", "content": "x"}], "stream": True}
-        )
+    stream = api.complete(
+        {"model": "tiny", "messages": [{"role": "user", "content": "x"}], "stream": True}
     )
-    assert [c["choices"][0]["delta"].get("content") for c in chunks] == ["first"]
-    assert all(c["choices"][0]["finish_reason"] != "stop" for c in chunks)
+    first = next(stream)
+    assert first["choices"][0]["delta"]["content"] == "first"
+    with pytest.raises(ApiError, match="did not complete"):
+        next(stream)
+    api.close()
 
 
 def test_stop_is_rejected_and_origin_is_closed_by_default(tmp_path: Path) -> None:
     api = service(tmp_path)
-    with __import__("pytest").raises(ApiError):
+    with pytest.raises(ApiError):
         api.complete(
             {"model": "tiny", "messages": [{"role": "user", "content": "x"}], "stop": ["."]}
         )
@@ -140,4 +148,110 @@ def test_handler_requires_token_and_lists_models(tmp_path: Path) -> None:
         assert json.loads(response.read())["choices"][0]["message"]["content"] == "ok"
     finally:
         server.shutdown()
+        server.server_close()
+        api.close()
+
+
+def _payload(**fields):
+    return {"model": "tiny", "messages": [{"role": "user", "content": "hi"}], **fields}
+
+
+def test_api_rejects_unregistered_existing_gguf(tmp_path):
+    api = service(tmp_path)
+    other = tmp_path / "not-registered.gguf"
+    other.write_bytes(b"not registered")
+    with pytest.raises(ApiError) as error:
+        api.complete(_payload(model=str(other)))
+    assert error.value.status == 404
+    api.close()
+
+
+def test_admission_rejected_before_stream_is_returned(tmp_path, monkeypatch):
+    api = service(tmp_path)
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        "adaptive_local.api.collect_snapshot",
+        lambda: SimpleNamespace(available_ram_bytes=SimpleNamespace(value=1)),
+    )
+    with pytest.raises(ApiError) as error:
+        api.complete(_payload(stream=True))
+    assert error.value.status == 503
+    api.close()
+
+
+def test_slow_stream_lossless_and_records_released(tmp_path):
+    class Many(FakeRuntime):
+        def stream(self, _request):
+            yield from map(str, range(70))
+
+    path = tmp_path / "tiny.gguf"
+    path.write_bytes(b"model")
+    api = LocalApiService(
+        ModelRegistry((LocalModel("tiny", path),)),
+        lambda _: Many(),
+        token="t" * 40,
+        available_bytes=2 * 1024**3,
+    )
+    stream = api.complete(_payload(stream=True))
+    time.sleep(0.1)  # let the bounded queue fill
+    pieces = [
+        c["choices"][0]["delta"]["content"]
+        for c in stream
+        if "content" in c["choices"][0]["delta"]
+    ]
+    assert pieces == list(map(str, range(70)))
+    assert stream.completed
+    assert stream.session.status(stream.request.request_id) is None
+    api.close()
+
+
+def test_close_before_iteration_releases_admission(tmp_path):
+    api = service(tmp_path)
+    stream = api.complete(_payload(stream=True))
+    stream.close()
+    deadline = time.monotonic() + 2
+    while stream.session.snapshot()["reserved_bytes"] and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert stream.session.snapshot()["reserved_bytes"] == 0
+    assert stream.session.status(stream.request.request_id) is None
+    api.close()
+
+
+def test_http_partial_failure_has_error_and_no_done(tmp_path):
+    class Broken(FakeRuntime):
+        def stream(self, _request):
+            yield "first"
+            raise RuntimeError("boom")
+
+    path = tmp_path / "tiny.gguf"
+    path.write_bytes(b"model")
+    api = LocalApiService(
+        ModelRegistry((LocalModel("tiny", path),)),
+        lambda _: Broken(),
+        token="t" * 40,
+        available_bytes=2 * 1024**3,
+    )
+    from adaptive_local.api import BoundedHTTPServer
+
+    server = BoundedHTTPServer(("127.0.0.1", 0), make_handler(api))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    connection = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+    try:
+        connection.request(
+            "POST", "/v1/chat/completions", json.dumps(_payload(stream=True)),
+            {"Authorization": "Bearer " + api.token, "Content-Type": "application/json"},
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        body = response.read().decode()
+        assert '"content":"first"' in body
+        assert '"error":' in body
+        assert "[DONE]" not in body
+        assert '"finish_reason":"stop"' not in body
+    finally:
+        connection.close()
+        server.shutdown()
+        server.server_close()
         api.close()

@@ -1,2 +1,2 @@
-# Optional, explicit E1 client validation tools. Not runtime dependencies.
-openai>=1.0,<2
+# Optional runner-only E1 client validation dependency.
+openai==1.76.0

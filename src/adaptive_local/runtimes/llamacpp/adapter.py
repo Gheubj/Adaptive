@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
@@ -105,6 +106,8 @@ class LlamaCppAdapter(RuntimeAdapter):
         initial = LifecycleState.STOPPED if self.available() else LifecycleState.UNAVAILABLE
         self.lifecycle = Lifecycle(initial)
         self._cancel = threading.Event()
+        self._generation_state_lock = threading.RLock()
+        self._last_stream_finish_reason: str | None = None
         self._stderr = None
         self._effective_configuration: dict[str, object] | None = None
         self._owned_process: OwnedProcess | None = None
@@ -374,7 +377,11 @@ class LlamaCppAdapter(RuntimeAdapter):
             raise RuntimeUnavailableError("no model is loaded")
         return {
             "model": self.model.model_id,
-            "messages": [{"role": "user", "content": request.prompt}],
+            "messages": (
+                [{"role": role, "content": content} for role, content in request.messages]
+                if request.messages is not None
+                else [{"role": "user", "content": request.prompt}]
+            ),
             "max_tokens": request.max_tokens,
             "temperature": request.temperature,
             "seed": request.seed,
@@ -383,7 +390,35 @@ class LlamaCppAdapter(RuntimeAdapter):
             **({"stream_options": {"include_usage": True}} if stream else {}),
         }
 
+    @contextmanager
+    def _generation_scope(self):
+        """Use the same cancellation lifecycle for ordinary and streamed requests."""
+        with self._generation_state_lock:
+            if self.lifecycle.state != LifecycleState.READY:
+                raise RuntimeUnavailableError(f"runtime is not ready: {self.lifecycle.state}")
+            self._cancel.clear()
+            self.lifecycle.transition(LifecycleState.GENERATING)
+        try:
+            yield
+            if self._cancel.is_set():
+                raise GenerationCancelledError("generation was cancelled")
+        except Exception as error:
+            if self._cancel.is_set():
+                raise GenerationCancelledError("generation was cancelled") from error
+            with self._generation_state_lock:
+                if self.lifecycle.state == LifecycleState.GENERATING:
+                    self.lifecycle.transition(LifecycleState.FAILED)
+            raise
+        finally:
+            with self._generation_state_lock:
+                if self.lifecycle.state == LifecycleState.GENERATING:
+                    self.lifecycle.transition(LifecycleState.READY)
+
     def generate(self, request: GenerationRequest) -> GenerationResult:
+        with self._generation_scope():
+            return self._generate(request)
+
+    def _generate(self, request: GenerationRequest) -> GenerationResult:
         payload = self._payload(request, False)
         started = time.perf_counter()
         try:
@@ -411,10 +446,17 @@ class LlamaCppAdapter(RuntimeAdapter):
             elapsed_seconds=time.perf_counter() - started,
             tokens_per_second=timings.get("predicted_per_second"),
             prompt_tokens_per_second=timings.get("prompt_per_second"),
+            finish_reason=body["choices"][0].get("finish_reason"),
         )
 
     def stream(self, request: GenerationRequest) -> Iterator[str]:
+        with self._generation_scope():
+            yield from self._stream(request)
+
+    def _stream(self, request: GenerationRequest) -> Iterator[str]:
         payload = self._payload(request, True)
+        self._last_stream_finish_reason = None
+        done = False
         try:
             with httpx.stream(
                 "POST",
@@ -427,13 +469,27 @@ class LlamaCppAdapter(RuntimeAdapter):
                         f"llama.cpp returned HTTP {response.status_code}: {response.read()[:1000]}"
                     )
                 for line in response.iter_lines():
-                    if not line.startswith("data: ") or line == "data: [DONE]":
+                    if self._cancel.is_set():
+                        raise GenerationCancelledError("generation was cancelled")
+                    if not line.startswith("data: "):
                         continue
+                    if line == "data: [DONE]":
+                        done = True
+                        break
                     body = json.loads(line[6:])
+                    if body.get("error"):
+                        raise RuntimeCrashedError("llama.cpp returned a streaming error")
                     choices = body.get("choices") or []
-                    text = choices[0].get("delta", {}).get("content", "") if choices else ""
+                    if not choices:
+                        continue
+                    choice = choices[0]
+                    if choice.get("finish_reason") is not None:
+                        self._last_stream_finish_reason = choice["finish_reason"]
+                    text = choice.get("delta", {}).get("content", "")
                     if text:
                         yield text
+                if not done:
+                    raise RuntimeCrashedError("llama.cpp stream closed before [DONE]")
         except httpx.TimeoutException as error:
             raise InferenceTimeoutError(
                 f"inference timed out after {request.timeout_seconds:g}s"
@@ -442,38 +498,25 @@ class LlamaCppAdapter(RuntimeAdapter):
             raise RuntimeCrashedError(f"llama.cpp stream failed: {error}") from error
 
     def stream_events(self, request: GenerationRequest) -> Iterator[StreamEvent]:
-        if self.lifecycle.state != LifecycleState.READY:
-            raise RuntimeUnavailableError(f"runtime is not ready: {self.lifecycle.state}")
-        self.lifecycle.transition(LifecycleState.GENERATING)
-        self._cancel.clear()
         started = time.perf_counter()
         sequence = 0
-        try:
-            for text in self.stream(request):
-                if self._cancel.is_set():
-                    raise GenerationCancelledError("generation was cancelled")
-                yield StreamEvent(sequence, StreamEventType.TEXT, text=text)
-                sequence += 1
-            self.lifecycle.transition(LifecycleState.READY)
-            yield StreamEvent(
-                sequence,
-                StreamEventType.TERMINAL,
-                finish_reason="stop",
-                elapsed_seconds=time.perf_counter() - started,
-            )
-        except Exception as error:
-            if self._cancel.is_set():
-                raise GenerationCancelledError("generation was cancelled") from error
-            if self.lifecycle.state == LifecycleState.GENERATING:
-                self.lifecycle.transition(LifecycleState.FAILED)
-            raise
+        for text in self.stream(request):
+            yield StreamEvent(sequence, StreamEventType.TEXT, text=text)
+            sequence += 1
+        yield StreamEvent(
+            sequence,
+            StreamEventType.TERMINAL,
+            finish_reason=self._last_stream_finish_reason,
+            elapsed_seconds=time.perf_counter() - started,
+        )
 
     def cancel(self) -> bool:
-        if self.lifecycle.state != LifecycleState.GENERATING:
-            return False
-        self.lifecycle.transition(LifecycleState.CANCELLING)
-        self._cancel.set()
-        process = self.process
+        with self._generation_state_lock:
+            if self.lifecycle.state != LifecycleState.GENERATING:
+                return False
+            self.lifecycle.transition(LifecycleState.CANCELLING)
+            self._cancel.set()
+            process = self.process
         if process and process.poll() is None:
             self._signal_owned(process, signal.SIGTERM)
             try:

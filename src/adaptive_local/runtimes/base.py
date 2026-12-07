@@ -24,6 +24,7 @@ class GenerationRequest:
     temperature: float = 0.0
     seed: int = 3407
     timeout_seconds: float = 120.0
+    messages: tuple[tuple[str, str], ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,7 @@ class GenerationResult:
     elapsed_seconds: float
     tokens_per_second: float | None
     prompt_tokens_per_second: float | None = None
+    finish_reason: str | None = None
 
 
 @dataclass(frozen=True)

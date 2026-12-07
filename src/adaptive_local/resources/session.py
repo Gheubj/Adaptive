@@ -19,7 +19,12 @@ from adaptive_local.resources.schemas import (
     PressureState,
     ResourcePolicy,
 )
-from adaptive_local.runtimes.base import GenerationRequest, GenerationResult, RuntimeAdapter
+from adaptive_local.runtimes.base import (
+    GenerationRequest,
+    GenerationResult,
+    RuntimeAdapter,
+    StreamEventType,
+)
 from adaptive_local.runtimes.errors import UnsupportedOperationError
 from adaptive_local.runtimes.schemas import RuntimeConfig
 
@@ -52,7 +57,6 @@ _TERMINAL = {
     RequestState.FAILED,
     RequestState.TIMED_OUT,
 }
-_STREAM_END = object()
 
 
 @dataclass
@@ -69,6 +73,9 @@ class SessionRequest:
     stream: bool = False
     stream_queue: Queue[object] | None = None
     stream_done: threading.Event | None = None
+    stream_abandoned: threading.Event | None = None
+    finish_reason: str | None = None
+    discard_on_finish: bool = False
 
 
 class ManagedRuntimeSession:
@@ -84,6 +91,7 @@ class ManagedRuntimeSession:
         runtime_config: RuntimeConfig | None = None,
         runtime_factory: Callable[[RuntimeConfig], RuntimeAdapter] | None = None,
         on_runtime_rebound: Callable[[int | None], None] | None = None,
+        recover_after_request_failure: bool = False,
     ):
         self.runtime, self.model = runtime, model
         self._baseline_policy = policy
@@ -113,6 +121,7 @@ class ManagedRuntimeSession:
         self._lifecycle_disabled = False
         self._lifecycle_epoch = 0
         self._active_cancel_in_progress = False
+        self._recover_after_request_failure = recover_after_request_failure
         self._last_activity_monotonic = time.monotonic()
         self._last_unload_monotonic: float | None = None
         self._runtime_resident_bytes = 0
@@ -135,35 +144,59 @@ class ManagedRuntimeSession:
             )
             self._worker.start()
 
-    def stream(self, request: SessionRequest):
-        """Submit a bounded streaming request owned by this session.
-
-        The worker remains the sole caller of the runtime. A bounded queue provides
-        backpressure and cancellation closes only this request.
-        """
+    def submit_stream(self, request: SessionRequest) -> RequestState:
+        """Admit synchronously, before a transport commits a success response."""
         request.stream = True
         request.stream_queue = Queue(maxsize=32)
         request.stream_done = threading.Event()
-        state = self.submit(request)
-        if state not in {RequestState.ADMITTED, RequestState.DEFERRED}:
-            raise RuntimeError(request.error or f"session admission: {state.value}")
+        request.stream_abandoned = threading.Event()
+        return self.submit(request)
+
+    def consume_stream(self, request: SessionRequest, *, disconnected=None):
+        """Drain an admitted stream without discarding content at completion."""
+        assert request.stream_queue is not None and request.stream_done is not None
         try:
             while True:
+                if disconnected is not None and disconnected():
+                    return
                 try:
                     item = request.stream_queue.get(timeout=0.1)
                 except Empty:
                     if request.stream_done.is_set():
                         break
                     continue
-                if item is _STREAM_END:
-                    break
-                if isinstance(item, BaseException):
-                    raise item
                 yield str(item)
         finally:
-            current = self.status(request.request_id)
-            if current and current.state not in _TERMINAL:
-                self.cancel(request.request_id)
+            if request.state not in _TERMINAL:
+                self.abandon_stream(request)
+
+    def abandon_stream(self, request: SessionRequest) -> None:
+        """A disconnected consumer must never strand a producer on a full queue."""
+        if request.stream_abandoned is not None:
+            request.stream_abandoned.set()
+        self.cancel(request.request_id)
+
+    def stream(self, request: SessionRequest):
+        state = self.submit_stream(request)
+        if state not in {RequestState.ADMITTED, RequestState.DEFERRED}:
+            raise RuntimeError(request.error or f"session admission: {state.value}")
+        yield from self.consume_stream(request)
+
+    def release_request_record(self, request_id: str) -> None:
+        """Release API-owned records after the consumer no longer needs them."""
+        with self._wake:
+            request = self._requests.get(request_id)
+            if request is not None:
+                request.discard_on_finish = True
+                if request.state in _TERMINAL:
+                    self._requests.pop(request_id, None)
+
+    def _notify_terminal_locked(self, request: SessionRequest) -> None:
+        if request.stream_done is not None:
+            request.stream_done.set()
+        if request.discard_on_finish:
+            self._requests.pop(request.request_id, None)
+        self._wake.notify_all()
 
     def update_telemetry(self, available_bytes: int | None, *, healthy: bool = True) -> None:
         """Use fresh observations for future admission; unknown telemetry fails closed."""
@@ -667,7 +700,11 @@ class ManagedRuntimeSession:
         self._bound_owned_runtime = owned
 
     def _has_eligible_pending_locked(self) -> bool:
-        if self._paused or not self._telemetry_healthy:
+        if (
+            self._paused
+            or not self._telemetry_healthy
+            or (self._recover_after_request_failure and self._active_cancel_in_progress)
+        ):
             return False
         return any(
             not self._requests[request_id].background or not self._background_deferred
@@ -730,6 +767,7 @@ class ManagedRuntimeSession:
             self._queue.remove(request_id)
             request.state, request.error = RequestState.FAILED, reason
             self._admission.release(request_id)
+            self._notify_terminal_locked(request)
 
     def shutdown(self, timeout: float = 5.0) -> None:
         with self._wake:
@@ -785,11 +823,11 @@ class ManagedRuntimeSession:
                             f"runtime reload failed: {error.__class__.__name__}: {error}"
                         )
                         self._admission.release(request.request_id)
-                        if request.stream_done is not None:
-                            request.stream_done.set()
+                        self._notify_terminal_locked(request)
                         self._runtime_state = RuntimeSessionState.FAILED
                         self._reject_new = True
                         self._lifecycle_diagnostics.append(request.error)
+                        self._fail_queued_locked("runtime reload failed")
                         self._wake.notify_all()
                         continue
                 self._active_id, request.state = request.request_id, RequestState.RUNNING
@@ -797,24 +835,43 @@ class ManagedRuntimeSession:
             failure: Exception | None = None
             try:
                 if request.stream:
-                    for piece in self.runtime.stream(request.generation):
-                        if request.cancellation_requested:
-                            break
-                        if request.stream_queue is None:
-                            raise RuntimeError("stream queue is unavailable")
-                        while not request.cancellation_requested:
-                            try:
-                                request.stream_queue.put(piece, timeout=0.1)
+                    events = self.runtime.stream_events(request.generation)
+                    try:
+                        for event in events:
+                            if request.cancellation_requested or (
+                                request.stream_abandoned is not None
+                                and request.stream_abandoned.is_set()
+                            ):
                                 break
-                            except Full:
+                            if event.event_type == StreamEventType.TERMINAL:
+                                request.finish_reason = event.finish_reason
                                 continue
+                            if event.event_type == StreamEventType.ERROR:
+                                raise RuntimeError(event.error or "runtime streaming error")
+                            if request.stream_queue is None:
+                                raise RuntimeError("stream queue is unavailable")
+                            while not request.cancellation_requested and not (
+                                request.stream_abandoned is not None
+                                and request.stream_abandoned.is_set()
+                            ):
+                                try:
+                                    request.stream_queue.put(event.text, timeout=0.1)
+                                    break
+                                except Full:
+                                    continue
+                    finally:
+                        events.close()
                 else:
                     result = self.runtime.generate(request.generation)
             except Exception as error:
                 failure = error
             finally:
                 with self._wake:
-                    if request.cancellation_requested:
+                    while self._recover_after_request_failure and self._active_cancel_in_progress:
+                        self._wake.wait(0.05)
+                    if request.cancellation_requested or (
+                        request.stream_abandoned is not None and request.stream_abandoned.is_set()
+                    ):
                         request.state, request.error = (
                             RequestState.CANCELLED,
                             "cancelled during execution",
@@ -826,17 +883,23 @@ class ManagedRuntimeSession:
                         )
                     else:
                         request.result, request.state = result, RequestState.COMPLETED
+                    if self._recover_after_request_failure and request.state in {
+                        RequestState.CANCELLED, RequestState.FAILED
+                    }:
+                        try:
+                            self._unload_runtime(self.runtime)
+                            self._runtime_loaded = False
+                            self._runtime_resident_bytes = 0
+                            self._runtime_state = RuntimeSessionState.IDLE_UNLOADED
+                        except Exception as error:
+                            self._runtime_state = RuntimeSessionState.FAILED
+                            self._reject_new = True
+                            self._shutdown_error = f"runtime cleanup failed: {type(error).__name__}"
+                            self._fail_queued_locked(self._shutdown_error)
                     self._active_id = None
                     self._admission.release(request.request_id)
                     self._last_activity_monotonic = time.monotonic()
-                    if request.stream_queue is not None:
-                        if failure is not None and not request.cancellation_requested:
-                            # Errors are delivered through the request state; never
-                            # evict generated content from the bounded queue.
-                            request.error = f"{failure.__class__.__name__}: {failure}"
-                    if request.stream_done is not None:
-                        request.stream_done.set()
-                    self._wake.notify_all()
+                    self._notify_terminal_locked(request)
 
     def _next_request_locked(self) -> SessionRequest | None:
         if (
@@ -844,7 +907,11 @@ class ManagedRuntimeSession:
             > self.policy.max_telemetry_age_seconds
         ):
             self._telemetry_healthy = False
-        if self._paused or not self._telemetry_healthy:
+        if (
+            self._paused
+            or not self._telemetry_healthy
+            or (self._recover_after_request_failure and self._active_cancel_in_progress)
+        ):
             return None
         for background in (False, True):  # foreground first; FIFO inside each class
             for request_id in tuple(self._queue):
@@ -871,6 +938,5 @@ class ManagedRuntimeSession:
             pass
         request.cancellation_requested = True
         request.state, request.error = RequestState.CANCELLED, reason
-        if request.stream_done is not None:
-            request.stream_done.set()
         self._admission.release(request_id)
+        self._notify_terminal_locked(request)
