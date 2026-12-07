@@ -6,6 +6,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
+from queue import Empty, Full, Queue
 from typing import Any
 
 from adaptive_local.models import LocalModel
@@ -51,6 +52,7 @@ _TERMINAL = {
     RequestState.FAILED,
     RequestState.TIMED_OUT,
 }
+_STREAM_END = object()
 
 
 @dataclass
@@ -64,6 +66,8 @@ class SessionRequest:
     result: GenerationResult | None = None
     error: str | None = None
     cancellation_requested: bool = False
+    stream: bool = False
+    stream_queue: Queue[object] | None = None
 
 
 class ManagedRuntimeSession:
@@ -117,17 +121,42 @@ class ManagedRuntimeSession:
         self._background_deferred = False
         self._active_id: str | None = None
 
-    def start(self) -> None:
+    def start(self, *, lazy: bool = False) -> None:
         with self._lock:
             if self._worker and self._worker.is_alive():
                 return
             if self._shutdown:
                 raise RuntimeError("session has been shut down")
-            self._load_runtime_locked()
+            if not lazy:
+                self._load_runtime_locked()
             self._worker = threading.Thread(
                 target=self._run, name="adaptive-runtime-session", daemon=True
             )
             self._worker.start()
+
+    def stream(self, request: SessionRequest):
+        """Submit a bounded streaming request owned by this session.
+
+        The worker remains the sole caller of the runtime. A bounded queue provides
+        backpressure and cancellation closes only this request.
+        """
+        request.stream = True
+        request.stream_queue = Queue(maxsize=32)
+        state = self.submit(request)
+        if state not in {RequestState.ADMITTED, RequestState.DEFERRED}:
+            raise RuntimeError(request.error or f"session admission: {state.value}")
+        try:
+            while True:
+                item = request.stream_queue.get()
+                if item is _STREAM_END:
+                    break
+                if isinstance(item, BaseException):
+                    raise item
+                yield str(item)
+        finally:
+            current = self.status(request.request_id)
+            if current and current.state not in _TERMINAL:
+                self.cancel(request.request_id)
 
     def update_telemetry(self, available_bytes: int | None, *, healthy: bool = True) -> None:
         """Use fresh observations for future admission; unknown telemetry fails closed."""
@@ -758,7 +787,20 @@ class ManagedRuntimeSession:
             result: GenerationResult | None = None
             failure: Exception | None = None
             try:
-                result = self.runtime.generate(request.generation)
+                if request.stream:
+                    for piece in self.runtime.stream(request.generation):
+                        if request.cancellation_requested:
+                            break
+                        if request.stream_queue is None:
+                            raise RuntimeError("stream queue is unavailable")
+                        while not request.cancellation_requested:
+                            try:
+                                request.stream_queue.put(piece, timeout=0.1)
+                                break
+                            except Full:
+                                continue
+                else:
+                    result = self.runtime.generate(request.generation)
             except Exception as error:
                 failure = error
             finally:
@@ -778,6 +820,26 @@ class ManagedRuntimeSession:
                     self._active_id = None
                     self._admission.release(request.request_id)
                     self._last_activity_monotonic = time.monotonic()
+                    if request.stream_queue is not None:
+                        if failure is not None:
+                            while True:
+                                try:
+                                    request.stream_queue.put(failure, timeout=0.1)
+                                    break
+                                except Full:
+                                    try:
+                                        request.stream_queue.get_nowait()
+                                    except Empty:
+                                        pass
+                        while True:
+                            try:
+                                request.stream_queue.put(_STREAM_END, timeout=0.1)
+                                break
+                            except Full:
+                                try:
+                                    request.stream_queue.get_nowait()
+                                except Empty:
+                                    pass
                     self._wake.notify_all()
 
     def _next_request_locked(self) -> SessionRequest | None:

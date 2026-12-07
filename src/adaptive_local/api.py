@@ -8,6 +8,7 @@ It does not discover, download, or route to remote models.
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import threading
 import time
@@ -19,12 +20,12 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from adaptive_local.models import LocalModel, ModelRegistry
-from adaptive_local.resources.admission import AdmissionController
-from adaptive_local.resources.schemas import (
-    AdmissionRequest,
-    AdmissionStatus,
-    PressureState,
-    ResourcePolicy,
+from adaptive_local.resources.monitor import collect_snapshot
+from adaptive_local.resources.schemas import ResourcePolicy
+from adaptive_local.resources.session import (
+    ManagedRuntimeSession,
+    RequestState,
+    SessionRequest,
 )
 from adaptive_local.runtimes.base import GenerationRequest, RuntimeAdapter
 
@@ -52,11 +53,16 @@ def load_or_create_token(path: Path) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     token = secrets.token_urlsafe(32)
     flags = 0o600
-    path.write_text(token + "\n")
     try:
-        path.chmod(flags)
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, flags)
+        with os.fdopen(descriptor, "w") as stream:
+            stream.write(token + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+    except FileExistsError:
+        return load_or_create_token(path)
     except OSError as error:
-        raise RuntimeError("could not restrict API token permissions") from error
+        raise RuntimeError("could not create API token securely") from error
     return token
 
 
@@ -86,17 +92,17 @@ class LocalApiService:
         policy: ResourcePolicy | None = None,
         available_bytes: int | None = None,
         max_body_bytes: int = MAX_BODY_BYTES,
+        context_length: int = 2048,
     ):
         self.registry = registry
         self.runtime_factory = runtime_factory
         self.token = token
         self.policy = policy or ResourcePolicy(enabled=True)
         self.available_bytes = available_bytes
+        self.context_length = context_length
         self.max_body_bytes = max_body_bytes
-        self._runtimes: dict[str, RuntimeAdapter] = {}
-        self._locks: dict[str, threading.RLock] = {}
-        self._admission = AdmissionController(self.policy.model_copy(update={"enabled": True}))
-        self._cancel: dict[str, tuple[str, RuntimeAdapter]] = {}
+        self._sessions: dict[str, ManagedRuntimeSession] = {}
+        self._requests: dict[str, ManagedRuntimeSession] = {}
         self._lock = threading.RLock()
 
     def models(self) -> list[dict[str, Any]]:
@@ -110,30 +116,44 @@ class LocalApiService:
             result.append({"id": model.model_id, "object": "model", "owned_by": "adaptive"})
         return result
 
-    def _runtime(self, model: LocalModel) -> tuple[RuntimeAdapter, threading.RLock]:
+    def _session(self, model: LocalModel) -> ManagedRuntimeSession:
         with self._lock:
-            runtime = self._runtimes.get(model.model_id)
-            if runtime is None:
-                runtime = self.runtime_factory(model)
+            existing = self._sessions.get(model.model_id)
+            if existing is not None:
+                return existing
+            for model_id, old in tuple(self._sessions.items()):
+                snapshot = old.snapshot()
+                if snapshot["active"] or snapshot["pending"]:
+                    raise ApiError(503, "resource_exhausted", "another model request is active")
                 try:
-                    runtime.load_model(model)
+                    old.shutdown()
                 except Exception as error:
-                    raise ApiError(503, "backend_error", f"runtime failed to load model: {error}") from error
-                self._runtimes[model.model_id] = runtime
-                self._locks[model.model_id] = threading.RLock()
-            return runtime, self._locks[model.model_id]
+                    raise ApiError(503, "backend_error", f"runtime shutdown failed: {error}") from error
+                del self._sessions[model_id]
+            runtime = self.runtime_factory(model)
+            session = ManagedRuntimeSession(
+                runtime,
+                model,
+                self.policy.model_copy(update={"enabled": True}),
+                available_bytes=self.available_bytes or 0,
+            )
+            session.start(lazy=True)
+            self._sessions[model.model_id] = session
+            return session
 
-    def _admit(self, request_id: str, model: LocalModel) -> None:
-        estimate = model.path.stat().st_size
-        decision = self._admission.decide(
-            AdmissionRequest(request_id=request_id, estimated_memory_bytes=estimate),
-            available_bytes=self.available_bytes,
-            pressure=PressureState.NORMAL if self.available_bytes is not None else PressureState.UNKNOWN,
-            active_requests=0,
-            pending_requests=0,
-        )
-        if decision.status != AdmissionStatus.ACCEPT:
-            raise ApiError(503, "resource_exhausted", decision.reason)
+    def _refresh_evidence(self, session: ManagedRuntimeSession) -> None:
+        snapshot = collect_snapshot()
+        available = snapshot.available_ram_bytes.value
+        if not isinstance(available, int):
+            session.update_telemetry(None, healthy=False)
+            raise ApiError(503, "resource_exhausted", "available memory is unknown")
+        self.available_bytes = available
+        session.update_telemetry(available, healthy=True)
+
+    def _estimate(self, model: LocalModel) -> int:
+        # Account for weights plus a bounded KV/context allowance; the session
+        # adds its configured safety reserve and tracks active/pending requests.
+        return model.path.stat().st_size + self.context_length * 64 * 1024
 
     def complete(self, payload: dict[str, Any], disconnected: Callable[[], bool] | None = None) -> dict[str, Any] | Iterator[dict[str, Any]]:
         unknown = set(payload) - SUPPORTED_FIELDS
@@ -156,22 +176,42 @@ class LocalApiService:
             raise ApiError(400, "invalid_request_error", "max_tokens must be between 1 and 8192")
         if not isinstance(temperature, (int, float)) or not 0 <= temperature <= 2:
             raise ApiError(400, "invalid_request_error", "temperature must be between 0 and 2")
+        if payload.get("stop") is not None:
+            raise ApiError(400, "unsupported_parameter", "stop is not supported by this runtime")
         request_id = "chatcmpl-" + uuid.uuid4().hex
-        self._admit(request_id, model)
-        runtime, lock = self._runtime(model)
+        session = self._session(model)
+        self._refresh_evidence(session)
         request = GenerationRequest(prompt=prompt, max_tokens=max_tokens, temperature=float(temperature), seed=int(seed))
         streaming = bool(payload.get("stream", False))
         if streaming:
-            return self._stream(request_id, model, runtime, lock, request, disconnected)
-        with lock:
-            self._cancel[request_id] = (model.model_id, runtime)
-            try:
-                result = runtime.generate(request)
-            except Exception as error:
-                raise ApiError(503, "backend_error", str(error)) from error
-            finally:
-                self._cancel.pop(request_id, None)
-                self._admission.release(request_id)
+            return self._stream(request_id, model, session, request)
+        submitted = SessionRequest(
+            request_id=request_id,
+            generation=request,
+            estimated_memory_bytes=self._estimate(model),
+            deadline_monotonic=time.monotonic() + request.timeout_seconds,
+        )
+        state = session.submit(submitted)
+        if state not in {RequestState.ADMITTED, RequestState.DEFERRED}:
+            raise ApiError(503, "resource_exhausted", submitted.error or state.value)
+        with self._lock:
+            self._requests[request_id] = session
+        while True:
+            current = session.status(request_id)
+            if current and current.state in {
+                RequestState.COMPLETED,
+                RequestState.FAILED,
+                RequestState.CANCELLED,
+                RequestState.REJECTED,
+                RequestState.TIMED_OUT,
+            }:
+                break
+            time.sleep(0.01)
+        with self._lock:
+            self._requests.pop(request_id, None)
+        if current is None or current.state != RequestState.COMPLETED or current.result is None:
+            raise ApiError(499 if current and current.state == RequestState.CANCELLED else 503, "request_failed", current.error if current else "request lost")
+        result = current.result
         return {
             "id": request_id,
             "object": "chat.completion",
@@ -181,32 +221,39 @@ class LocalApiService:
             "usage": {"prompt_tokens": result.prompt_tokens or 0, "completion_tokens": result.generated_tokens or 0, "total_tokens": (result.prompt_tokens or 0) + (result.generated_tokens or 0)},
         }
 
-    def _stream(self, request_id: str, model: LocalModel, runtime: RuntimeAdapter, lock: threading.RLock, request: GenerationRequest, disconnected: Callable[[], bool] | None) -> Iterator[dict[str, Any]]:
-        with lock:
-            self._cancel[request_id] = (model.model_id, runtime)
-            try:
-                for piece in runtime.stream(request):
-                    if disconnected and disconnected():
-                        runtime.cancel()
-                        return
-                    yield {"id": request_id, "object": "chat.completion.chunk", "created": int(time.time()), "model": model.model_id, "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}]}
-                yield {"id": request_id, "object": "chat.completion.chunk", "created": int(time.time()), "model": model.model_id, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
-            finally:
-                self._cancel.pop(request_id, None)
-                self._admission.release(request_id)
+    def _stream(self, request_id: str, model: LocalModel, session: ManagedRuntimeSession, request: GenerationRequest) -> Iterator[dict[str, Any]]:
+        submitted = SessionRequest(
+            request_id=request_id,
+            generation=request,
+            estimated_memory_bytes=self._estimate(model),
+            deadline_monotonic=time.monotonic() + request.timeout_seconds,
+        )
+        with self._lock:
+            self._requests[request_id] = session
+        try:
+            for piece in session.stream(submitted):
+                yield {"id": request_id, "object": "chat.completion.chunk", "created": int(time.time()), "model": model.model_id, "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}]}
+            current = session.status(request_id)
+            if current and current.state == RequestState.CANCELLED:
+                return
+            yield {"id": request_id, "object": "chat.completion.chunk", "created": int(time.time()), "model": model.model_id, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
+        finally:
+            with self._lock:
+                self._requests.pop(request_id, None)
 
     def cancel(self, request_id: str) -> bool:
         with self._lock:
-            item = self._cancel.get(request_id)
-        return bool(item and item[1].cancel())
+            session = self._requests.get(request_id)
+        return bool(session and session.cancel(request_id))
 
     def close(self) -> None:
         with self._lock:
-            runtimes = tuple(self._runtimes.values())
-            self._runtimes.clear()
-        for runtime in runtimes:
+            sessions = tuple(self._sessions.values())
+            self._sessions.clear()
+            self._requests.clear()
+        for session in sessions:
             try:
-                runtime.shutdown()
+                session.shutdown()
             except Exception:
                 pass
 

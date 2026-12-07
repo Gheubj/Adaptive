@@ -1092,6 +1092,7 @@ def _serve(args: argparse.Namespace, config) -> int:
         token=token,
         policy=config.resource_policy,
         available_bytes=psutil.virtual_memory().available,
+        context_length=context_length,
     )
     print(f"adaptive: local API listening on http://{args.host}:{args.port}", file=sys.stderr)
     print(f"adaptive: bearer token stored in {args.token_file}", file=sys.stderr)
