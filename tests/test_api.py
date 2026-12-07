@@ -92,6 +92,23 @@ def test_handler_requires_token_and_lists_models(tmp_path: Path) -> None:
         response = connection.getresponse()
         assert response.status == 200
         assert json.loads(response.read())["data"][0]["id"] == "tiny"
+        body = json.dumps(
+            {"model": "tiny", "messages": [{"role": "user", "content": "hi"}]}
+        ).encode()
+        connection.request(
+            "POST",
+            "/v1/chat/completions",
+            body=body,
+            headers={
+                "Host": "127.0.0.1",
+                "Authorization": "Bearer " + api.token,
+                "Content-Type": "application/json",
+                "Content-Length": str(len(body)),
+            },
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        assert json.loads(response.read())["choices"][0]["message"]["content"] == "ok"
     finally:
         server.shutdown()
         api.close()
