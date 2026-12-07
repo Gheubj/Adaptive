@@ -13,6 +13,8 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from adaptive_local import __version__
+from adaptive_local.api import LocalApiService, load_or_create_token
+from adaptive_local.api import serve as serve_api
 from adaptive_local.benchmark.comparison import compare_configurations
 from adaptive_local.benchmark.reporting import build_report
 from adaptive_local.benchmark.runner import BenchmarkRunner
@@ -259,6 +261,17 @@ def _parser() -> argparse.ArgumentParser:
     )
     explain.add_argument("--profile-cache", type=Path, default=Path(".adaptive/cache/autotune"))
     explain.add_argument("--context-length", type=int)
+    serve = commands.add_parser("serve", help="serve the opt-in loopback OpenAI-compatible API")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8080)
+    serve.add_argument("--token-file", type=Path, default=Path(".adaptive/api.token"))
+    serve.add_argument("--runtime", type=Path)
+    serve.add_argument(
+        "--runtime-cache", type=Path, default=Path(".adaptive/cache/runtimes/llamacpp")
+    )
+    serve.add_argument("--threads", type=int)
+    serve.add_argument("--context-length", type=int)
+    serve.add_argument("--origin", help="optional exact browser Origin allowed by CORS")
     return parser
 
 
@@ -1055,6 +1068,37 @@ def _explain(args: argparse.Namespace, config) -> int:
     return 0
 
 
+def _serve(args: argparse.Namespace, config) -> int:
+    if args.host not in {"127.0.0.1", "localhost", "::1"}:
+        raise ValueError("adaptive serve is loopback-only; LAN binding requires a security review")
+    runtime_path = RuntimeManager(args.runtime_cache).resolve(args.runtime or config.runtime_path)
+    threads = args.threads or config.threads
+    context_length = args.context_length or config.context_length
+    token = load_or_create_token(args.token_file)
+    registry = _registry(config.registry_path)
+    import psutil
+
+    def runtime_factory(model):
+        return LlamaCppAdapter(
+            runtime_path,
+            threads=threads,
+            context_length=context_length,
+            load_timeout_seconds=config.load_timeout_seconds,
+        )
+
+    service = LocalApiService(
+        registry,
+        runtime_factory,
+        token=token,
+        policy=config.resource_policy,
+        available_bytes=psutil.virtual_memory().available,
+    )
+    print(f"adaptive: local API listening on http://{args.host}:{args.port}", file=sys.stderr)
+    print(f"adaptive: bearer token stored in {args.token_file}", file=sys.stderr)
+    serve_api(service, args.host, args.port, allowed_origin=args.origin)
+    return 0
+
+
 def _unknown(value, transform=str) -> str:
     return "unknown" if value is None else transform(value)
 
@@ -1173,6 +1217,8 @@ def main(argv: list[str] | None = None) -> int:
         return _compare_user(args)
     if args.command == "explain":
         return _explain(args, config)
+    if args.command == "serve":
+        return _serve(args, config)
     return 2
 
 

@@ -2,8 +2,9 @@
 
 ## Status
 
-Prepared only. Implementation is forbidden until Phase 11 receives review and
-closure approval.
+Owner-authorized implementation milestone after Phase 11 research closure. The
+API remains optional and does not change the default CLI or any experimental
+optimization status.
 
 ## Scope
 
