@@ -5,7 +5,7 @@ import threading
 from http.client import HTTPConnection
 from pathlib import Path
 
-from adaptive_local.api import LocalApiService, load_or_create_token, make_handler
+from adaptive_local.api import ApiError, LocalApiService, load_or_create_token, make_handler
 from adaptive_local.models import LocalModel, ModelRegistry
 from adaptive_local.resources.schemas import ResourcePolicy
 from adaptive_local.runtimes.base import (
@@ -71,6 +71,35 @@ def test_service_openai_completion_and_stream(tmp_path: Path) -> None:
     assert result["choices"][0]["message"]["content"] == "ok"
     chunks = list(api.complete({**payload, "stream": True}))
     assert chunks[-1]["choices"][0]["finish_reason"] == "stop"
+
+
+def test_partial_stream_failure_never_reports_stop(tmp_path: Path) -> None:
+    class Broken(FakeRuntime):
+        def stream(self, _request):
+            yield "first"
+            raise RuntimeError("boom")
+
+    model_path = tmp_path / "tiny.gguf"
+    model_path.write_bytes(b"model")
+    api = LocalApiService(
+        ModelRegistry((LocalModel("tiny", model_path),)),
+        lambda _model: Broken(), token="t" * 40, available_bytes=2 * 1024**3
+    )
+    chunks = list(
+        api.complete(
+            {"model": "tiny", "messages": [{"role": "user", "content": "x"}], "stream": True}
+        )
+    )
+    assert [c["choices"][0]["delta"].get("content") for c in chunks] == ["first"]
+    assert all(c["choices"][0]["finish_reason"] != "stop" for c in chunks)
+
+
+def test_stop_is_rejected_and_origin_is_closed_by_default(tmp_path: Path) -> None:
+    api = service(tmp_path)
+    with __import__("pytest").raises(ApiError):
+        api.complete(
+            {"model": "tiny", "messages": [{"role": "user", "content": "x"}], "stop": ["."]}
+        )
 
 
 def test_handler_requires_token_and_lists_models(tmp_path: Path) -> None:

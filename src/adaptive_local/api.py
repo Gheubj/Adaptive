@@ -93,6 +93,7 @@ class LocalApiService:
         available_bytes: int | None = None,
         max_body_bytes: int = MAX_BODY_BYTES,
         context_length: int = 2048,
+        max_connections: int = 8,
     ):
         self.registry = registry
         self.runtime_factory = runtime_factory
@@ -101,6 +102,7 @@ class LocalApiService:
         self.available_bytes = available_bytes
         self.context_length = context_length
         self.max_body_bytes = max_body_bytes
+        self._connection_slots = threading.BoundedSemaphore(max_connections)
         self._sessions: dict[str, ManagedRuntimeSession] = {}
         self._requests: dict[str, ManagedRuntimeSession] = {}
         self._lock = threading.RLock()
@@ -234,7 +236,7 @@ class LocalApiService:
             for piece in session.stream(submitted):
                 yield {"id": request_id, "object": "chat.completion.chunk", "created": int(time.time()), "model": model.model_id, "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}]}
             current = session.status(request_id)
-            if current and current.state == RequestState.CANCELLED:
+            if not current or current.state != RequestState.COMPLETED:
                 return
             yield {"id": request_id, "object": "chat.completion.chunk", "created": int(time.time()), "model": model.model_id, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}
         finally:
@@ -286,7 +288,7 @@ def make_handler(service: LocalApiService, *, allowed_origin: str | None = None)
             if host not in {"127.0.0.1", "localhost", "::1"}:
                 raise ApiError(403, "forbidden", "Host is not allowed")
             origin = self.headers.get("Origin")
-            if origin and allowed_origin and origin != allowed_origin:
+            if origin != allowed_origin:
                 raise ApiError(403, "forbidden", "Origin is not allowed")
             if not self._authorized():
                 raise ApiError(401, "authentication_error", "Bearer token required")
@@ -317,6 +319,9 @@ def make_handler(service: LocalApiService, *, allowed_origin: str | None = None)
             self.end_headers()
 
         def do_POST(self) -> None:
+            if not service._connection_slots.acquire(timeout=5):
+                self._error(ApiError(429, "concurrency_limit", "API concurrency limit reached"))
+                return
             try:
                 self._security()
                 path = urlsplit(self.path).path
@@ -352,6 +357,8 @@ def make_handler(service: LocalApiService, *, allowed_origin: str | None = None)
                     self._write(200, result)
             except (ApiError, ValueError, json.JSONDecodeError) as error:
                 self._error(error if isinstance(error, ApiError) else ApiError(400, "invalid_request_error", str(error)))
+            finally:
+                service._connection_slots.release()
 
         def log_message(self, _format: str, *_args: object) -> None:
             return
@@ -362,7 +369,15 @@ def make_handler(service: LocalApiService, *, allowed_origin: str | None = None)
 def serve(service: LocalApiService, host: str = "127.0.0.1", port: int = 8080, *, allowed_origin: str | None = None) -> None:
     if host not in {"127.0.0.1", "localhost", "::1"}:
         raise ValueError("LAN/public binding is disabled; use loopback only")
-    server = ThreadingHTTPServer((host, port), make_handler(service, allowed_origin=allowed_origin))
+    class TimeoutServer(ThreadingHTTPServer):
+        daemon_threads = True
+        request_queue_size = 16
+
+        def finish_request(self, request, client_address):
+            request.settimeout(10.0)
+            super().finish_request(request, client_address)
+
+    server = TimeoutServer((host, port), make_handler(service, allowed_origin=allowed_origin))
     try:
         server.serve_forever()
     finally:
