@@ -115,7 +115,10 @@ class LocalApiService:
             runtime = self._runtimes.get(model.model_id)
             if runtime is None:
                 runtime = self.runtime_factory(model)
-                runtime.load_model(model)
+                try:
+                    runtime.load_model(model)
+                except Exception as error:
+                    raise ApiError(503, "backend_error", f"runtime failed to load model: {error}") from error
                 self._runtimes[model.model_id] = runtime
                 self._locks[model.model_id] = threading.RLock()
             return runtime, self._locks[model.model_id]
