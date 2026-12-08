@@ -196,9 +196,7 @@ def test_slow_stream_lossless_and_records_released(tmp_path):
     stream = api.complete(_payload(stream=True))
     time.sleep(0.1)  # let the bounded queue fill
     pieces = [
-        c["choices"][0]["delta"]["content"]
-        for c in stream
-        if "content" in c["choices"][0]["delta"]
+        c["choices"][0]["delta"]["content"] for c in stream if "content" in c["choices"][0]["delta"]
     ]
     assert pieces == list(map(str, range(70)))
     assert stream.completed
@@ -240,7 +238,9 @@ def test_http_partial_failure_has_error_and_no_done(tmp_path):
     connection = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
     try:
         connection.request(
-            "POST", "/v1/chat/completions", json.dumps(_payload(stream=True)),
+            "POST",
+            "/v1/chat/completions",
+            json.dumps(_payload(stream=True)),
             {"Authorization": "Bearer " + api.token, "Content-Type": "application/json"},
         )
         response = connection.getresponse()

@@ -127,9 +127,7 @@ class ApiStream(Iterator[dict[str, Any]]):
 
     def _iterate(self):
         try:
-            for piece in self.session.consume_stream(
-                self.request, disconnected=self.disconnected
-            ):
+            for piece in self.session.consume_stream(self.request, disconnected=self.disconnected):
                 yield self._chunk({"content": piece})
             if self.request.state != RequestState.COMPLETED:
                 raise _request_failure(self.request)

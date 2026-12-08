@@ -58,9 +58,7 @@ class TreeMemory:
                 root = psutil.Process(self.process.pid)
                 children = root.children(recursive=True)
                 self.children.update({(p.pid, p.create_time()): p for p in children})
-                self.peak = max(
-                    self.peak, sum(p.memory_info().rss for p in [root, *children])
-                )
+                self.peak = max(self.peak, sum(p.memory_info().rss for p in [root, *children]))
             except (psutil.Error, OSError):
                 pass
             self.stop.wait(0.02)
@@ -159,8 +157,14 @@ def running_api(config: Path, private: Path):
     with (private / "service.log").open("w") as log:
         process = subprocess.Popen(
             [
-                "adaptive", "--config", str(config), "serve", "--port", str(port),
-                "--token-file", str(token_file),
+                "adaptive",
+                "--config",
+                str(config),
+                "serve",
+                "--port",
+                str(port),
+                "--token-file",
+                str(token_file),
             ],
             stdout=log,
             stderr=log,
@@ -254,10 +258,26 @@ def sample_cli(config, private):
     with (private / "cli.out").open("w+") as stdout, (private / "cli.err").open("w+") as stderr:
         process = subprocess.Popen(
             [
-                "adaptive", "--config", str(config), "run", MODEL_ID,
-                "--prompt", PROMPT, "--threads", "1", "--context-length", "2048",
-                "--max-tokens", str(TOKENS), "--temperature", "0", "--seed", str(SEED),
-                "--no-profile", "--engine", "llama.cpp",
+                "adaptive",
+                "--config",
+                str(config),
+                "run",
+                MODEL_ID,
+                "--prompt",
+                PROMPT,
+                "--threads",
+                "1",
+                "--context-length",
+                "2048",
+                "--max-tokens",
+                str(TOKENS),
+                "--temperature",
+                "0",
+                "--seed",
+                str(SEED),
+                "--no-profile",
+                "--engine",
+                "llama.cpp",
             ],
             stdout=stdout,
             stderr=stderr,
@@ -320,8 +340,12 @@ def main() -> int:
         evidence["identity"] = {
             key: identity[key]
             for key in (
-                "runtime_revision", "runtime_sha256", "model_revision",
-                "model_sha256", "model_size", "environment",
+                "runtime_revision",
+                "runtime_sha256",
+                "model_revision",
+                "model_sha256",
+                "model_size",
+                "environment",
             )
         }
         private = work / "private"

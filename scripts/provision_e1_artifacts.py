@@ -40,9 +40,7 @@ def main() -> int:
     if revision != LLAMA_REVISION or not runtime.is_file() or not os.access(runtime, os.X_OK):
         raise RuntimeError("runtime provenance or executable verification failed")
     model = Path(
-        hf_hub_download(
-            MODEL_REPO, MODEL_FILE, revision=MODEL_REVISION, local_dir=work / "model"
-        )
+        hf_hub_download(MODEL_REPO, MODEL_FILE, revision=MODEL_REVISION, local_dir=work / "model")
     ).resolve()
     if model.stat().st_size != MODEL_SIZE or sha256(model) != MODEL_SHA256:
         raise RuntimeError("Qwen artifact provenance mismatch")

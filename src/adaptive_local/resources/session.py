@@ -884,7 +884,8 @@ class ManagedRuntimeSession:
                     else:
                         request.result, request.state = result, RequestState.COMPLETED
                     if self._recover_after_request_failure and request.state in {
-                        RequestState.CANCELLED, RequestState.FAILED
+                        RequestState.CANCELLED,
+                        RequestState.FAILED,
                     }:
                         try:
                             self._unload_runtime(self.runtime)
