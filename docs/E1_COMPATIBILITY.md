@@ -6,7 +6,7 @@ file printed by `adaptive serve`.
 
 | Client | Intended configuration | Validated in this checkpoint |
 |---|---|---|
-| OpenAI Python SDK | `base_url=http://127.0.0.1:8080/v1`, `api_key=<token>` | Unit contract only; real model validation pending |
+| OpenAI Python SDK | `base_url=http://127.0.0.1:8080/v1`, `api_key=<token>` | Real SDK CPU smoke passed in runs 48073267699 and 48076542199 |
 | Open WebUI | OpenAI-compatible connection, loopback URL and token | Pending real clean-install run |
 | Continue | OpenAI-compatible provider, loopback URL and token | Pending real clean-install run |
 
@@ -23,3 +23,6 @@ adaptive serve --port 8080
 
 The token is generated once at `.adaptive/api.token` with owner-only
 permissions. Keep it local; it is not included in diagnostics or logs.
+
+See [the real-client acceptance procedure](E1_CLIENT_VALIDATION.md). Third-party
+client compatibility remains unverified.

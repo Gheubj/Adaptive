@@ -255,3 +255,75 @@ def test_http_partial_failure_has_error_and_no_done(tmp_path):
         server.shutdown()
         server.server_close()
         api.close()
+
+
+@pytest.mark.parametrize("disconnect", [False, True])
+def test_http_cancel_or_disconnect_recovers(tmp_path, disconnect):
+    import httpx
+
+    from adaptive_local.api import BoundedHTTPServer
+
+    class Controlled(FakeRuntime):
+        def __init__(self):
+            self.cancelled = threading.Event()
+            self.unloaded = threading.Event()
+
+        def load(self, model):
+            self.cancelled.clear()
+            super().load(model)
+
+        def stream(self, _request):
+            yield "first"
+            if not self.cancelled.wait(5):
+                raise RuntimeError("test cancellation did not arrive")
+
+        def cancel(self):
+            self.cancelled.set()
+            return True
+
+        def unload(self):
+            super().unload()
+            self.unloaded.set()
+
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"model")
+    runtime = Controlled()
+    api = LocalApiService(
+        ModelRegistry((LocalModel("tiny", model),)),
+        lambda _: runtime,
+        token="t" * 40,
+        available_bytes=2 * 1024**3,
+    )
+    server = BoundedHTTPServer(("127.0.0.1", 0), make_handler(api))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        with httpx.Client(
+            timeout=8, trust_env=False, headers={"Authorization": f"Bearer {api.token}"}
+        ) as client:
+            with client.stream(
+                "POST", url + "/v1/chat/completions", json=_payload(stream=True)
+            ) as response:
+                response.raise_for_status()
+                events = response.iter_lines()
+                first = json.loads(next(events)[6:])
+                assert first["choices"][0]["delta"]["content"] == "first"
+                request_id = first["id"]
+                cancel_url = url + f"/v1/requests/{request_id}/cancel"
+                if not disconnect:
+                    assert client.post(cancel_url).json() == {"cancelled": True}
+                    body = "\n".join(events)
+                    assert "request_cancelled" in body
+                    assert "[DONE]" not in body
+            assert runtime.cancelled.wait(5)
+            assert runtime.unloaded.wait(5)
+            completed = client.post(url + "/v1/chat/completions", json=_payload())
+            completed.raise_for_status()
+            assert completed.json()["choices"][0]["message"]["content"] == "ok"
+            assert completed.json()["id"] != request_id
+            assert client.post(cancel_url).json() == {"cancelled": False}
+    finally:
+        server.shutdown()
+        server.server_close()
+        api.close()

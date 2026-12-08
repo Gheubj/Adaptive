@@ -92,3 +92,39 @@ measurements, API-level cancellation/disconnect/recovery, concurrent client
 isolation, clean-install/packaging verification of the final checkpoint and
 full CI remain outstanding. No general compatibility, performance or release
 claim is authorized. E1 remains pending final acceptance.
+
+## Independent hosted replication and extended validation checkpoint
+
+Run [48076542199](https://github.com/Gheubj/Adaptive/actions/runs/48076542199)
+at commit `8e2f8c1a23aec0d1c110dbcc8ce44a552115ee79` independently repeated the
+CPU smoke and four cold pairs. Artifact 16176041582 was inspected. All four
+pairs matched, with 24 completion tokens per observation. SDK model discovery,
+exact nonstreaming and streaming answers, authentication, Origin rejection and
+registered-only model checks passed. SDK TTFT was 0.323 s, streaming wall time
+0.424 s, nonstreaming wall time 0.907 s. The median cold wall times were CLI
+2.421 s and API 2.454 s; sampled tree RSS medians were 809.6 and 806.6 MiB.
+Across both runs all eight pairs had matching output hashes. The median cold
+wall-time difference changed sign, so these small experiments do not establish
+an acceleration. Main CI 48076542198 and E1 API CI 48076542296 also passed.
+
+The extended CPU protocol (`e1-real-cpu-v2`) adds four balanced warm resident
+core/API pairs (not persistent CLI), fixed sampling and disabled experimental
+cache reuse, nonstreaming wall time/token rate, stream TTFT/wall time, output
+hashes and resident runtime RSS snapshots. It also checks two independently
+connected clients with synchronized submission and distinct control answers,
+request-specific HTTP cancellation, disconnect cleanup, post-cancellation
+recovery and stale cancellation rejection. A separate service with a deliberately
+prohibitive configured safety reserve must reject streaming before HTTP 200
+without starting a runtime. That is a configured admission test, not a physical
+memory pressure experiment. Only controlled diagnostic codes, hashes and
+sanitized measurements are exported. No new optimization or gate is enabled.
+
+Six additional synthetic regression/harness tests pass; the 29 targeted tests
+pass. The complete isolated-container suite reports 210 passed and eight
+known failures (six power-supply telemetry and two managed CLI admission cases).
+Compilation and Git diff checks pass. Ruff and packaging tools could not be
+installed in this container; hosted CI must confirm formatting and packaging.
+The extended live protocol has not yet been executed. Open WebUI and Continue
+remain NOT_TESTED; see `E1_CLIENT_VALIDATION.md` for owner-run real-client checks.
+Concurrent output isolation is not proof of cache isolation or parallel inference.
+No merge, publication, or E1 acceptance is authorized by this checkpoint.

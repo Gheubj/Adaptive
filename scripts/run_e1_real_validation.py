@@ -1,4 +1,4 @@
-"""Bounded real CPU HTTP/SDK smoke test and paired cold CLI/API comparison.
+"""Real CPU smoke, cold CLI/API and warm core/API pairs, and HTTP lifecycle checks.
 
 This is not a full E1 acceptance test or a pure transport overhead benchmark.
 No external client compatibility is inferred from this protocol.
@@ -385,6 +385,12 @@ def sample_cli(config, private):
 
 
 def main() -> int:
+    from e1_live_checks import (
+        cancel_and_recover,
+        check_clients,
+        check_resource_rejection,
+        warm_pairs,
+    )
     from validate_e1_openai import validate
 
     parser = argparse.ArgumentParser()
@@ -397,7 +403,7 @@ def main() -> int:
         raise RuntimeError("public evidence and private workspace must be disjoint")
     output.mkdir(parents=True, exist_ok=True)
     evidence = {
-        "protocol": "e1-real-cpu-v1",
+        "protocol": "e1-real-cpu-v2",
         "status": "FAILED",
         "stage": "artifact_check",
         "open_webui": "NOT_TESTED",
@@ -440,7 +446,17 @@ def main() -> int:
             if not same:
                 raise ResearchFailure("cli_api_output_equivalence_failed")
         evidence.pop("active_sample", None)
-        evidence["status"] = "CPU_SMOKE_AND_COLD_PAIRS_PASSED"
+        evidence["stage"] = "warm_core_api_pairs"
+        evidence["warm_pairs"] = []
+        warm_pairs(runtime, model, config, private, running_api, evidence["warm_pairs"])
+        evidence["stage"] = "api_lifecycle"
+        with running_api(config, private) as (client, base, token, memory, _):
+            evidence["concurrent_clients"] = check_clients(client, base, token)
+            evidence["api_cancel"] = cancel_and_recover(client, base, memory, disconnect=False)
+            evidence["api_disconnect"] = cancel_and_recover(client, base, memory, disconnect=True)
+        evidence["stage"] = "api_resource_rejection"
+        evidence["api_resource_rejection"] = check_resource_rejection(config, private, running_api)
+        evidence["status"] = "CPU_EXTENDED_PROTOCOL_PASSED"
         evidence["stage"] = "complete"
         return 0
     except Exception as error:
@@ -451,6 +467,34 @@ def main() -> int:
                 evidence["exit_code"] = error.exit_code
         elif isinstance(error, httpx.HTTPStatusError):
             evidence["http_status"] = error.response.status_code
+        elif isinstance(error, RuntimeError) and str(error) in {
+            "unexpected_stream_error",
+            "mixed_request_ids",
+            "incomplete_stream",
+            "invalid_finish_reason",
+            "empty_answer",
+            "expected_one_owned_runtime",
+            "cancelled_runtime_survived",
+            "no_cancellable_stream",
+            "no_cancellable_content",
+            "cancel_not_accepted",
+            "cancel_reported_success",
+            "cancel_terminal_error_missing",
+            "recovery_answer_failed",
+            "request_id_reused",
+            "stale_cancel_accepted",
+            "isolation_control_quality",
+            "concurrent_output_mismatch",
+            "mixed_client_ids",
+            "core_stream_error",
+            "core_stream_incomplete",
+            "invalid_warm_sample",
+            "warm_output_mismatch",
+            "resource_rejection_not_http_503",
+            "wrong_error_type",
+            "runtime_started_after_rejection",
+        }:
+            evidence["error_code"] = str(error)
         print(
             f"E1 real validation failed in {evidence['stage']}: "
             f"{evidence.get('error_code', type(error).__name__)}"
