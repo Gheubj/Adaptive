@@ -17,19 +17,27 @@ import subprocess
 import threading
 import time
 from contextlib import contextmanager
+from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 import psutil
 from run_phase7_runtime_research import (
+    CONTRACT_PROTOCOL,
     LLAMA_REVISION,
     MODEL_REVISION,
     MODEL_SHA256,
     MODEL_SIZE,
+    _real_contract,
     sha256,
     write,
 )
-from validate_e1_openai import validate
+
+from adaptive_local.hardware.inspect import inspect_hardware
+from adaptive_local.models import LocalModel
+from adaptive_local.runtimes.intelligence import RuntimeContractEvidence
+from adaptive_local.runtimes.llamacpp import LlamaCppAdapter
 
 MODEL_ID = "approved"
 PROMPT = "Explain in one short sentence why repeatable measurements matter."
@@ -83,7 +91,7 @@ class TreeMemory:
         return result
 
 
-def stop_owned(process, memory):
+def stop_owned(process, memory, *, require_success=True):
     forced_shutdown = False
     if process.poll() is None:
         process.send_signal(signal.SIGINT)
@@ -112,7 +120,7 @@ def stop_owned(process, memory):
             except psutil.Error:
                 pass
         raise RuntimeError("owned descendants survived service shutdown")
-    if forced_shutdown or process.returncode != 0:
+    if forced_shutdown or (require_success and process.returncode != 0):
         raise RuntimeError("service exited unsuccessfully or needed forced shutdown")
 
 
@@ -134,6 +142,49 @@ def verify_artifacts(work: Path):
     ):
         raise RuntimeError("artifact identity verification failed")
     return runtime, model, evidence
+
+
+class ResearchFailure(RuntimeError):
+    """Export only controlled diagnostic codes, never raw subprocess output."""
+
+    def __init__(self, code: str, *, exit_code: int | None = None):
+        super().__init__(code)
+        self.code = code
+        self.exit_code = exit_code
+
+
+def verify_runtime_contract(runtime: Path, model: Path, private: Path):
+    """The CLI requires actual contract evidence for this binary AND host."""
+    fingerprint = inspect_hardware(Path("."), runtime).fingerprint.digest
+    local_model = LocalModel(MODEL_ID, model, file_sha256=MODEL_SHA256)
+    with LlamaCppAdapter(runtime, threads=1, context_length=2048) as adapter:
+        result = _real_contract(adapter, local_model)
+    if result.get("contract_result") != "passed":
+        raise ResearchFailure("runtime_contract_not_passed")
+    record = RuntimeContractEvidence(
+        runtime_id="llama.cpp",
+        binary_sha256=sha256(runtime),
+        adapter_identity="adaptive_local.runtimes.llama.cpp.adapter.v1",
+        hardware_fingerprint=fingerprint,
+        contract_protocol=CONTRACT_PROTOCOL,
+        result="passed",
+        executed_at_utc=datetime.now(UTC).isoformat(),
+        artifact_path="measurements.json#runtime_contract",
+    )
+    write(private / "runtime-cache" / "contract-evidence.json", {"contracts": [asdict(record)]})
+    return {"result": result, "evidence": asdict(record)}
+
+
+def cli_failure_code(stderr: str) -> str:
+    if "runtime verification is detected" in stderr:
+        return "cli_runtime_contract_missing_or_invalid"
+    if "not enough currently available RAM" in stderr:
+        return "cli_insufficient_available_ram"
+    if "not eligible" in stderr:
+        return "cli_engine_not_eligible"
+    if "unrecognized arguments" in stderr:
+        return "cli_invalid_arguments"
+    return "cli_nonzero_exit"
 
 
 def config_files(private: Path, runtime: Path, model: Path):
@@ -278,6 +329,8 @@ def sample_cli(config, private):
                 "--no-profile",
                 "--engine",
                 "llama.cpp",
+                "--runtime-cache",
+                str(private / "runtime-cache"),
             ],
             stdout=stdout,
             stderr=stderr,
@@ -285,15 +338,29 @@ def sample_cli(config, private):
         with TreeMemory(process) as memory:
             try:
                 process.wait(timeout=150)
-            finally:
-                stop_owned(process, memory)
+            except subprocess.TimeoutExpired as error:
+                try:
+                    stop_owned(process, memory)
+                except RuntimeError as cleanup_error:
+                    raise ResearchFailure("cli_timeout_cleanup_failed") from cleanup_error
+                raise ResearchFailure("cli_timeout") from error
+            stderr.seek(0)
+            diagnostic = stderr.read()
+            if process.returncode != 0:
+                # Preserve the actual CLI error category while checking for owned children.
+                try:
+                    stop_owned(process, memory, require_success=False)
+                except RuntimeError as error:
+                    raise ResearchFailure("cli_cleanup_failed") from error
+                raise ResearchFailure(cli_failure_code(diagnostic), exit_code=process.returncode)
+            stop_owned(process, memory)
             elapsed = time.perf_counter() - start
             stdout.seek(0)
             text = stdout.read().strip()
             stderr.seek(0)
             diagnostic = stderr.read()
             if not text:
-                raise RuntimeError("empty CLI response")
+                raise ResearchFailure("cli_empty_response")
             # The CLI emits JSON timings after its answer; ignore preceding diagnostics.
             decoder = json.JSONDecoder()
             usage = None
@@ -306,7 +373,7 @@ def sample_cli(config, private):
                     except ValueError:
                         continue
             if usage is None:
-                raise RuntimeError("CLI timing metadata unavailable")
+                raise ResearchFailure("cli_timing_metadata_unavailable")
             return {
                 "mode": "cli",
                 "cold_wall_seconds": elapsed,
@@ -318,6 +385,8 @@ def sample_cli(config, private):
 
 
 def main() -> int:
+    from validate_e1_openai import validate
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--work-dir", type=Path, required=True)
@@ -354,26 +423,38 @@ def main() -> int:
         with running_api(config, private) as (client, base, token, _, _):
             evidence["http"] = check_http(client, base)
             evidence["openai_sdk"] = validate(base + "/v1", token, MODEL_ID)
+        evidence["stage"] = "runtime_contract"
+        evidence["runtime_contract"] = verify_runtime_contract(runtime, model, private)
         evidence["stage"] = "cold_pair_benchmark"
         orders = [("cli", "api")] * (BLOCKS // 2) + [("api", "cli")] * (BLOCKS // 2)
         random.Random(SEED).shuffle(orders)
         for block, order in enumerate(orders, 1):
-            rows = {
-                mode: (sample_cli if mode == "cli" else sample_api)(config, private)
-                for mode in order
-            }
+            rows = {}
+            pair = {"block": block, "order": order, "rows": rows, "output_equivalent": None}
+            evidence["pairs"].append(pair)
+            for mode in order:
+                evidence["active_sample"] = {"block": block, "mode": mode}
+                rows[mode] = (sample_cli if mode == "cli" else sample_api)(config, private)
             same = rows["cli"]["output_sha256"] == rows["api"]["output_sha256"]
-            evidence["pairs"].append(
-                {"block": block, "order": order, "rows": rows, "output_equivalent": same}
-            )
+            pair["output_equivalent"] = same
             if not same:
-                raise RuntimeError("CLI/API output equivalence failed")
+                raise ResearchFailure("cli_api_output_equivalence_failed")
+        evidence.pop("active_sample", None)
         evidence["status"] = "CPU_SMOKE_AND_COLD_PAIRS_PASSED"
         evidence["stage"] = "complete"
         return 0
     except Exception as error:
         evidence["error_type"] = type(error).__name__
-        print(f"E1 real validation failed in {evidence['stage']}: {type(error).__name__}")
+        if isinstance(error, ResearchFailure):
+            evidence["error_code"] = error.code
+            if error.exit_code is not None:
+                evidence["exit_code"] = error.exit_code
+        elif isinstance(error, httpx.HTTPStatusError):
+            evidence["http_status"] = error.response.status_code
+        print(
+            f"E1 real validation failed in {evidence['stage']}: "
+            f"{evidence.get('error_code', type(error).__name__)}"
+        )
         return 1
     finally:
         write(output / "measurements.json", evidence)
