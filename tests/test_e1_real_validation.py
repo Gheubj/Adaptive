@@ -66,9 +66,7 @@ def test_contract_failure_does_not_authorize_runtime(research, monkeypatch, tmp_
 def test_cli_failure_is_reported_without_private_stderr(research, monkeypatch, tmp_path):
     executable = tmp_path / "adaptive"
     executable.write_text(
-        "#!/bin/sh\n"
-        "echo 'runtime verification is detected; private=/secret/token' >&2\n"
-        "exit 2\n"
+        "#!/bin/sh\necho 'runtime verification is detected; private=/secret/token' >&2\nexit 2\n"
     )
     executable.chmod(0o700)
     monkeypatch.setenv("PATH", str(tmp_path))
