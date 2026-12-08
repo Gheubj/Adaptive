@@ -1,6 +1,6 @@
 # E1 acceptance report
 
-**Status: CPU SMOKE AND COLD PAIRS PASSED — E1 NOT ACCEPTED.**
+**Status: EXTENDED HOSTED CPU PROTOCOL PASSED — CLIENT CHECKS AND FINAL CI PENDING.**
 
 The repair checkpoint preserves the nine preceding E1 commits. It adds synchronous
 stream admission, registered-only model resolution, bounded connections, explicit SSE
@@ -128,3 +128,37 @@ The extended live protocol has not yet been executed. Open WebUI and Continue
 remain NOT_TESTED; see `E1_CLIENT_VALIDATION.md` for owner-run real-client checks.
 Concurrent output isolation is not proof of cache isolation or parallel inference.
 No merge, publication, or E1 acceptance is authorized by this checkpoint.
+
+## Extended hosted CPU result and CI repair
+
+Run [48107098214](https://github.com/Gheubj/Adaptive/actions/runs/48107098214)
+at commit `78618012d15e6777de6b8bba7f6e09c9f0affca4` passed the extended
+CPU protocol. Artifact 16190326715 reports `CPU_EXTENDED_PROTOCOL_PASSED`.
+Four warm pairs matched both streaming and nonstreaming output hashes. Median
+nonstreaming wall time was 1.442 s for resident Core and 1.451 s for API;
+median streaming TTFT was 0.369 s and 0.377 s respectively. The effective
+nonstreaming token rates were 16.65 and 16.54 tokens/s. Four cold pairs also
+matched. These small, single-host comparisons do not establish general speedup
+or negligible overhead for other workloads.
+
+HTTP cancellation and disconnect checks passed, with cleanup from request start
+in 0.572 s and 1.535 s and recovery in 0.914 s and 1.053 s respectively.
+Both rejected stale cancellation. Two independent HTTP clients produced the
+expected distinct outputs through a serialized managed session; no parallel
+inference or cache isolation claim is made. Configured reserve rejection passed
+without starting a runtime. SDK streaming and nonstreaming exact answers passed.
+Open WebUI and Continue are explicitly NOT_TESTED in the artifact.
+
+CI 48107098232 failed two managed CLI startup cases. The parameterized resource
+snapshots were instantiated at collection time and could exceed the five-second
+freshness limit before admission; the test now constructs them at execution
+time. A separate intentionally stale snapshot case asserts rejection and
+cleanup. Production freshness safeguards are unchanged. Fresh hosted CI is
+required. E1 remains pending actual client checks and final owner review.
+
+A six-second delay after pytest collection reproduced both hosted startup failures
+on the unchanged checkpoint (two failed, one passed). With the test repair, all
+four startup/freshness cases pass under the same delay. The unchanged local
+full suite reported 210 passed and eight failures; this checkpoint reports 213
+passed and six failures (the remaining failing IDs match the unchanged baseline).
+Ruff and packaging were not available locally. No production code was changed.

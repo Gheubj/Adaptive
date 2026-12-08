@@ -307,19 +307,15 @@ def _configure_startup(monkeypatch, tmp_path, snapshot, *, available_hardware=2 
 
 
 @pytest.mark.parametrize(
-    ("snapshot", "expected"),
-    [
-        (_startup_snapshot(), "completed"),
-        (_startup_snapshot(cpu=12), "completed"),
-        (_startup_snapshot(cpu=30), "rejected"),
-    ],
+    ("cpu", "expected"),
+    [(0, "completed"), (12, "completed"), (30, "rejected")],
     ids=("normal", "elevated", "high"),
 )
 def test_managed_cli_startup_matrix_applies_real_initial_policy(
-    monkeypatch, tmp_path, snapshot, expected, capsys
+    monkeypatch, tmp_path, cpu, expected, capsys
 ):
     """Managed startup must use the session rather than silently running unmanaged."""
-    _configure_startup(monkeypatch, tmp_path, snapshot)
+    _configure_startup(monkeypatch, tmp_path, _startup_snapshot(cpu=cpu))
     sessions = []
     real_session = cli_main.ManagedRuntimeSession
 
@@ -373,6 +369,18 @@ def test_managed_cli_refuses_unsafe_or_unknown_startup_telemetry(monkeypatch, tm
     # must prevent entering the runtime context or generating a request.
     assert len(_StartupAdapter.instances) == 1
     assert _StartupAdapter.instances[0].generated == 0
+
+
+def test_managed_cli_rejects_stale_initial_telemetry(monkeypatch, tmp_path):
+    snapshot = _startup_snapshot().model_copy(
+        update={"monotonic_seconds": max(0, time.monotonic() - 10)}
+    )
+    _configure_startup(monkeypatch, tmp_path, snapshot)
+    policy = ResourcePolicy(enabled=False, safety_reserve_bytes=0, consecutive_enter_samples=1)
+    with pytest.raises(Exception, match="session admission: rejected"):
+        _run(_startup_args(managed=True), AdaptiveConfig(resource_policy=policy))
+    assert _StartupAdapter.instances[-1].generated == 0
+    assert _StartupAdapter.instances[-1].unloaded
 
 
 def test_managed_cli_refuses_insufficient_memory_before_runtime_start(monkeypatch, tmp_path):
