@@ -327,3 +327,31 @@ def test_http_cancel_or_disconnect_recovers(tmp_path, disconnect):
         server.shutdown()
         server.server_close()
         api.close()
+
+
+def test_unsupported_fields_report_names_not_values(tmp_path):
+    api = service(tmp_path)
+    try:
+        with pytest.raises(ApiError) as error:
+            api.complete(_payload(reasoning=False, top_p="private-value"))
+        assert error.value.status == 400
+        assert error.value.message == "unsupported fields: 'reasoning', 'top_p'"
+        assert "private-value" not in error.value.message
+        assert not api._sessions
+    finally:
+        api.close()
+
+
+def test_unsupported_field_diagnostics_are_bounded(tmp_path):
+    api = service(tmp_path)
+    try:
+        fields = {f"field_{index:02d}": "private-value" for index in range(20)}
+        fields["a" * 1000] = "private-value"
+        with pytest.raises(ApiError) as error:
+            api.complete(_payload(**fields))
+        assert "additional fields omitted" in error.value.message
+        assert "a" * 65 not in error.value.message
+        assert "private-value" not in error.value.message
+        assert len(error.value.message) < 1200
+    finally:
+        api.close()

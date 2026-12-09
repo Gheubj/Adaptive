@@ -244,7 +244,11 @@ class LocalApiService:
             raise ApiError(400, "invalid_request_error", "request must be an object")
         unknown = set(payload) - SUPPORTED_FIELDS
         if unknown:
-            raise ApiError(400, "invalid_request_error", "unsupported fields")
+            # Report bounded field names to the authenticated caller, never values.
+            # Do not log request bodies, prompts, or credentials.
+            names = ", ".join(repr(name[:64]) for name in sorted(unknown)[:16])
+            suffix = " (additional fields omitted)" if len(unknown) > 16 else ""
+            raise ApiError(400, "invalid_request_error", f"unsupported fields: {names}{suffix}")
         model_id = payload.get("model")
         if not isinstance(model_id, str):
             raise ApiError(400, "invalid_request_error", "model is required")
