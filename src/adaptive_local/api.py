@@ -32,7 +32,7 @@ from adaptive_local.runtimes.base import GenerationRequest, RuntimeAdapter
 
 MAX_BODY_BYTES = 1 * 1024 * 1024
 SUPPORTED_FIELDS = frozenset(
-    {"model", "messages", "max_tokens", "temperature", "seed", "stream", "stop"}
+    {"model", "messages", "max_tokens", "temperature", "seed", "stream", "stop", "stream_options"}
 )
 
 
@@ -102,12 +102,13 @@ def _request_failure(request: SessionRequest) -> ApiError:
 class ApiStream(Iterator[dict[str, Any]]):
     """An already admitted stream with an explicit close operation."""
 
-    def __init__(self, service, session, request, model_id, disconnected):
+    def __init__(self, service, session, request, model_id, disconnected, include_usage=False):
         self.service = service
         self.session = session
         self.request = request
         self.model_id = model_id
         self.disconnected = disconnected
+        self.include_usage = include_usage
         self._iterator = self._iterate()
         self._closed = False
         self.completed = False
@@ -117,13 +118,16 @@ class ApiStream(Iterator[dict[str, Any]]):
         return next(self._iterator)
 
     def _chunk(self, delta, reason=None):
-        return {
+        chunk = {
             "id": self.request.request_id,
             "object": "chat.completion.chunk",
             "created": self.created,
             "model": self.model_id,
             "choices": [{"index": 0, "delta": delta, "finish_reason": reason}],
         }
+        if self.include_usage:
+            chunk["usage"] = None
+        return chunk
 
     def _iterate(self):
         try:
@@ -131,7 +135,25 @@ class ApiStream(Iterator[dict[str, Any]]):
                 yield self._chunk({"content": piece})
             if self.request.state != RequestState.COMPLETED:
                 raise _request_failure(self.request)
+            usage = None
+            if self.include_usage:
+                prompt = self.request.prompt_tokens
+                generated = self.request.generated_tokens
+                if (
+                    type(prompt) is not int
+                    or prompt < 0
+                    or type(generated) is not int
+                    or generated < 0
+                ):
+                    raise ApiError(503, "backend_error", "runtime stream usage unavailable")
+                usage = {
+                    "prompt_tokens": prompt,
+                    "completion_tokens": generated,
+                    "total_tokens": prompt + generated,
+                }
             yield self._chunk({}, self.request.finish_reason)
+            if usage is not None:
+                yield {**self._chunk({}), "choices": [], "usage": usage}
             self.completed = True
         finally:
             self._release()
@@ -270,6 +292,17 @@ class LocalApiService:
             raise ApiError(400, "invalid_request_error", "seed must be a nonnegative integer")
         if type(streaming) is not bool:
             raise ApiError(400, "invalid_request_error", "stream must be a boolean")
+        options = payload.get("stream_options")
+        include_usage = False
+        if options is not None:
+            if (
+                not streaming
+                or not isinstance(options, dict)
+                or set(options) - {"include_usage"}
+                or type(options.get("include_usage", False)) is not bool
+            ):
+                raise ApiError(400, "invalid_request_error", "unsupported stream_options")
+            include_usage = options.get("include_usage", False)
         if payload.get("stop") is not None:
             raise ApiError(400, "unsupported_parameter", "stop is not supported by this runtime")
         request_id = "chatcmpl-" + uuid.uuid4().hex
@@ -296,7 +329,7 @@ class LocalApiService:
                 raise ApiError(503, "resource_exhausted", "request admission rejected")
             self._requests[request_id] = session
         if streaming:
-            return ApiStream(self, session, submitted, model.model_id, disconnected)
+            return ApiStream(self, session, submitted, model.model_id, disconnected, include_usage)
         try:
             while submitted.state not in TERMINAL_STATES:
                 if disconnected is not None and disconnected():

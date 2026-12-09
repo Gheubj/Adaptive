@@ -216,7 +216,8 @@ def test_close_before_iteration_releases_admission(tmp_path):
     api.close()
 
 
-def test_http_partial_failure_has_error_and_no_done(tmp_path):
+@pytest.mark.parametrize("include_usage", [False, True])
+def test_http_partial_failure_has_error_and_no_done(tmp_path, include_usage):
     class Broken(FakeRuntime):
         def stream(self, _request):
             yield "first"
@@ -240,7 +241,7 @@ def test_http_partial_failure_has_error_and_no_done(tmp_path):
         connection.request(
             "POST",
             "/v1/chat/completions",
-            json.dumps(_payload(stream=True)),
+            json.dumps(_payload(stream=True, stream_options={"include_usage": include_usage})),
             {"Authorization": "Bearer " + api.token, "Content-Type": "application/json"},
         )
         response = connection.getresponse()
@@ -250,6 +251,7 @@ def test_http_partial_failure_has_error_and_no_done(tmp_path):
         assert '"error":' in body
         assert "[DONE]" not in body
         assert '"finish_reason":"stop"' not in body
+        assert '"total_tokens"' not in body
     finally:
         connection.close()
         server.shutdown()
@@ -353,5 +355,106 @@ def test_unsupported_field_diagnostics_are_bounded(tmp_path):
         assert "a" * 65 not in error.value.message
         assert "private-value" not in error.value.message
         assert len(error.value.message) < 1200
+    finally:
+        api.close()
+
+
+@pytest.mark.parametrize("options", [{}, {"include_usage": False}, {"include_usage": True}])
+def test_stream_options_usage_contract(tmp_path, options):
+    from adaptive_local.runtimes.base import StreamEvent, StreamEventType
+
+    class Metered(FakeRuntime):
+        def stream_events(self, _request):
+            yield StreamEvent(0, StreamEventType.TEXT, text="ok")
+            yield StreamEvent(
+                1,
+                StreamEventType.TERMINAL,
+                finish_reason="stop",
+                prompt_tokens=12,
+                generated_tokens=2,
+            )
+
+    path = tmp_path / "model.gguf"
+    path.write_bytes(b"model")
+    api = LocalApiService(
+        ModelRegistry((LocalModel("tiny", path),)),
+        lambda _: Metered(),
+        token="t" * 40,
+        available_bytes=2 * 1024**3,
+    )
+    from http.server import ThreadingHTTPServer
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(api))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+    try:
+        connection.request(
+            "POST",
+            "/v1/chat/completions",
+            json.dumps(_payload(stream=True, stream_options=options)),
+            {"Authorization": "Bearer " + api.token, "Content-Type": "application/json"},
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        lines = [
+            line[6:]
+            for line in response.read().decode().splitlines()
+            if line.startswith("data: ")
+        ]
+        assert lines[-1] == "[DONE]"
+        chunks = [json.loads(line) for line in lines[:-1]]
+        assert chunks[0]["choices"][0]["delta"]["content"] == "ok"
+        if options.get("include_usage"):
+            assert len(chunks) == 3
+            assert chunks[1]["choices"][0]["finish_reason"] == "stop"
+            assert all(chunk["usage"] is None for chunk in chunks[:-1])
+            assert chunks[-1]["choices"] == []
+            assert chunks[-1]["usage"] == {
+                "prompt_tokens": 12,
+                "completion_tokens": 2,
+                "total_tokens": 14,
+            }
+            assert len({chunk["id"] for chunk in chunks}) == 1
+        else:
+            assert len(chunks) == 2
+            assert chunks[-1]["choices"][0]["finish_reason"] == "stop"
+            assert all("usage" not in chunk for chunk in chunks)
+    finally:
+        connection.close()
+        server.shutdown()
+        server.server_close()
+        api.close()
+
+
+@pytest.mark.parametrize(
+    "stream,options",
+    [
+        (False, {"include_usage": True}),
+        (True, {"include_usage": 1}),
+        (True, {"unknown": True}),
+        (True, "invalid"),
+    ],
+)
+def test_stream_options_reject_invalid_before_admission(tmp_path, stream, options):
+    api = service(tmp_path)
+    try:
+        with pytest.raises(ApiError, match="unsupported stream_options") as error:
+            api.complete(_payload(stream=stream, stream_options=options))
+        assert error.value.status == 400
+        assert not api._sessions
+    finally:
+        api.close()
+
+
+def test_requested_usage_is_never_fabricated(tmp_path):
+    api = service(tmp_path)
+    try:
+        stream = api.complete(_payload(stream=True, stream_options={"include_usage": True}))
+        assert next(stream)["usage"] is None
+        assert next(stream)["usage"] is None
+        with pytest.raises(ApiError, match="runtime stream usage unavailable"):
+            next(stream)
+        assert not stream.completed
     finally:
         api.close()

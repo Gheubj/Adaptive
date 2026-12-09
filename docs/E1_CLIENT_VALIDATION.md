@@ -102,8 +102,12 @@ models:
 Select Adaptive Local in ordinary Chat mode, not Agent or autocomplete.
 Do not send source code, files, repository context or tool calls. The current
 E1 API supports only a limited Chat Completions subset. If the client sends
-extra parameters (for example `stop`, `tools`, or `stream_options`), record
-that as a compatibility finding. Do not silently drop unsupported semantics.
+extra parameters (for example `stop` or `tools`), record that as a
+compatibility finding. Do not silently drop unsupported semantics.
+`stream_options.include_usage` is supported for streaming: the API forwards
+runtime-reported token counts in a final usage-only SSE chunk before `[DONE]`.
+Missing runtime counts fail explicitly; counts are never estimated from chunks.
+The actual Continue client retry and real-runtime usage check remain pending.
 References: [OpenAI-compatible provider](https://docs.continue.dev/customize/model-providers/top-level/openai),
 [config reference](https://docs.continue.dev/reference).
 

@@ -78,6 +78,8 @@ class StreamEvent:
     finish_reason: str | None = None
     elapsed_seconds: float | None = None
     error: str | None = None
+    prompt_tokens: int | None = None
+    generated_tokens: int | None = None
 
 
 class RuntimeAdapter(ABC):

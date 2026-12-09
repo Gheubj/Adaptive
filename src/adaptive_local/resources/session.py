@@ -76,6 +76,8 @@ class SessionRequest:
     stream_abandoned: threading.Event | None = None
     finish_reason: str | None = None
     discard_on_finish: bool = False
+    prompt_tokens: int | None = None
+    generated_tokens: int | None = None
 
 
 class ManagedRuntimeSession:
@@ -845,6 +847,8 @@ class ManagedRuntimeSession:
                                 break
                             if event.event_type == StreamEventType.TERMINAL:
                                 request.finish_reason = event.finish_reason
+                                request.prompt_tokens = event.prompt_tokens
+                                request.generated_tokens = event.generated_tokens
                                 continue
                             if event.event_type == StreamEventType.ERROR:
                                 raise RuntimeError(event.error or "runtime streaming error")

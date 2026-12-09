@@ -108,6 +108,8 @@ class LlamaCppAdapter(RuntimeAdapter):
         self._cancel = threading.Event()
         self._generation_state_lock = threading.RLock()
         self._last_stream_finish_reason: str | None = None
+        self._last_stream_prompt_tokens: int | None = None
+        self._last_stream_generated_tokens: int | None = None
         self._stderr = None
         self._effective_configuration: dict[str, object] | None = None
         self._owned_process: OwnedProcess | None = None
@@ -456,6 +458,8 @@ class LlamaCppAdapter(RuntimeAdapter):
     def _stream(self, request: GenerationRequest) -> Iterator[str]:
         payload = self._payload(request, True)
         self._last_stream_finish_reason = None
+        self._last_stream_prompt_tokens = None
+        self._last_stream_generated_tokens = None
         done = False
         try:
             with httpx.stream(
@@ -479,6 +483,18 @@ class LlamaCppAdapter(RuntimeAdapter):
                     body = json.loads(line[6:])
                     if body.get("error"):
                         raise RuntimeCrashedError("llama.cpp returned a streaming error")
+                    usage = body.get("usage")
+                    if isinstance(usage, dict):
+                        prompt = usage.get("prompt_tokens")
+                        generated = usage.get("completion_tokens")
+                        if (
+                            type(prompt) is int
+                            and prompt >= 0
+                            and type(generated) is int
+                            and generated >= 0
+                        ):
+                            self._last_stream_prompt_tokens = prompt
+                            self._last_stream_generated_tokens = generated
                     choices = body.get("choices") or []
                     if not choices:
                         continue
@@ -507,6 +523,8 @@ class LlamaCppAdapter(RuntimeAdapter):
             sequence,
             StreamEventType.TERMINAL,
             finish_reason=self._last_stream_finish_reason,
+            prompt_tokens=self._last_stream_prompt_tokens,
+            generated_tokens=self._last_stream_generated_tokens,
             elapsed_seconds=time.perf_counter() - started,
         )
 
