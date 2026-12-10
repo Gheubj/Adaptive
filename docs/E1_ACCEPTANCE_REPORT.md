@@ -183,6 +183,38 @@ reset or replaced. Consequently, browser generation, streaming, cancellation,
 recovery and session-isolation checks remain blocked by the WebUI migration
 issue rather than being marked PASS.
 
+## Open WebUI migration audit and copy validation (2026-12-10)
+
+The earlier migration error was reproduced only when Open WebUI was started
+without an explicit `DATA_DIR`; that invocation selected a different or
+incomplete SQLite database. The preserved installation data at
+`/home/gheubj/Adaptive-E1-WebUI/data` is Open WebUI 0.14.0, has migration
+revision `3b7e1c9a5f20`, contains the `user.settings` column, one existing user,
+one chat, zero tools and zero functions. The original database was backed up
+before testing and was never reset, dropped or manually altered.
+
+A full copy of the data directory was migrated and started successfully with
+the existing user and chat history. Repeated startup on that copy also
+completed. The initial local connection contained a leading tab in its URL and
+an API token belonging to the other local Adaptive configuration; correcting
+those values on the copy exposed the actual client behavior.
+
+Real browser testing on the migrated copy showed that Open WebUI's default
+built-in tool path sends a nonempty `tools` definition even when user tools and
+global search/tool features are empty or disabled. Adaptive correctly rejected
+that request with HTTP 400. Setting Open WebUI's supported text-only
+`function_calling=legacy` mode on the copy removed the unsupported-tools error.
+The subsequent request reached Adaptive but was rejected by the approved
+resource-admission policy because the host lacked sufficient available RAM.
+No zero-reserve setting was applied to the preserved installation; a separate
+temporary reduced-context test configuration was used only for diagnosis and
+is not a production recommendation.
+
+Migration, login, preserved-data access, model discovery and text-only
+request shaping are verified on the copy. Browser generation and streaming
+remain blocked by resource admission on this host; cancellation, recovery and
+session isolation are not claimed as PASS.
+
 ## Extended hosted CPU result and CI repair
 
 Run [48107098214](https://github.com/Gheubj/Adaptive/actions/runs/48107098214)
