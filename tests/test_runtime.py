@@ -198,3 +198,32 @@ def test_runtime_unload_recovers_from_interrupted_start(tmp_path):
     runtime.unload()
     assert runtime.lifecycle.state == LifecycleState.STOPPED
     assert runtime.process is None
+
+
+def test_stream_terminal_usage_is_captured_and_reset(tmp_path, monkeypatch):
+    runtime, model = setup_runtime(tmp_path)
+    process = Mock()
+    process.poll.return_value = None
+    mock_owned_process(monkeypatch)
+    monkeypatch.setattr("subprocess.Popen", lambda *args, **kwargs: process)
+    monkeypatch.setattr(
+        "adaptive_local.runtimes.llamacpp.adapter._free_loopback_port", lambda: 18080
+    )
+    monkeypatch.setattr("httpx.get", lambda *args, **kwargs: Response())
+    runtime.load(model)
+
+    class WithUsage(StreamResponse):
+        def iter_lines(self):
+            yield 'data: {"choices":[{"delta":{"content":"ok"}}],"usage":null}'
+            yield 'data: {"choices":[{"finish_reason":"stop","delta":{}}]}'
+            yield 'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":2}}'
+            yield "data: [DONE]"
+
+    monkeypatch.setattr("httpx.stream", lambda *args, **kwargs: WithUsage())
+    first = list(runtime.stream_events(GenerationRequest("hello")))[-1]
+    assert (first.prompt_tokens, first.generated_tokens, first.finish_reason) == (12, 2, "stop")
+    monkeypatch.setattr("httpx.stream", lambda *args, **kwargs: StreamResponse())
+    second = list(runtime.stream_events(GenerationRequest("hello")))[-1]
+    assert second.prompt_tokens is None
+    assert second.generated_tokens is None
+    runtime.unload()
