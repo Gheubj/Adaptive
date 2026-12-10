@@ -167,10 +167,16 @@ returned HTTP 200 with generated output; a populated function definition
 returned HTTP 400 `unsupported_parameter`. This is a compatibility result, not
 function-calling support.
 
-Open WebUI 0.6.0 started successfully against a fresh private data directory
+The existing Open WebUI 0.14.0 installation was inspected and preserved. Its
+existing database contains one user, no tools and no functions; global tool,
+tool-search, programmatic-tool-calling and web-search settings are disabled.
+A separate fresh private data directory was used only to verify startup and
+reached local account setup.
 and reached local account setup. Real UI generation/cancellation/session tests
-remain owner-assisted because completing account creation requires owner
-interaction; no WebUI credentials were created by this run.
+remain owner-assisted because completing account creation and using the
+existing account requires owner interaction; no WebUI credentials were
+created by this run. The rotated API token must be entered by the owner in
+the existing WebUI connection configuration.
 
 ## Extended hosted CPU result and CI repair
 
