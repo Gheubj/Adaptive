@@ -176,7 +176,12 @@ and reached local account setup. Real UI generation/cancellation/session tests
 remain owner-assisted because completing account creation and using the
 existing account requires owner interaction; no WebUI credentials were
 created by this run. The rotated API token must be entered by the owner in
-the existing WebUI connection configuration.
+the existing WebUI connection configuration. A subsequent attempt to start
+the existing installation against its existing database failed during startup
+with SQLite `no such column: user.settings`; the database was not rewritten,
+reset or replaced. Consequently, browser generation, streaming, cancellation,
+recovery and session-isolation checks remain blocked by the WebUI migration
+issue rather than being marked PASS.
 
 ## Extended hosted CPU result and CI repair
 
