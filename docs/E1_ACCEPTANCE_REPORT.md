@@ -1,5 +1,75 @@
 # E1 acceptance report
 
+## Current evidence reconciliation — 2026-12-13
+
+Decision: **NO-GO for final E1 acceptance**. Historical entries below are
+preserved; this section qualifies their evidence scope.
+
+Verified implementation: `a394edef6ffc53e3989ecdb2a0c33cce35de84eb`.
+Remote E1 remains `252d2bb008e5d8c89d3418988f685a247df93286`; main remains
+`435fd0a33b476a9e9cf909b6a2adb2c74e209286` after fetch. The local E1 work
+is squashed onto main, not a descendant of remote E1: their merge base is
+main. Four unpublished commits and all three existing documentation changes
+were preserved. A future ordinary push requires ancestry reconciliation;
+force-push is not authorized.
+
+Fresh Python 3.12 validation on the unchanged implementation:
+
+- Full pytest: **233 passed, 1 skipped**, 7.20 seconds.
+- Ruff 0.17.7 lint and formatting: PASS (137 files).
+- Wheel and sdist: PASS, including wheel built from sdist.
+- New clean environment installed the wheel with dependencies: PASS.
+- Import resolved from clean site-packages; CLI help outside the repository: PASS.
+
+Real Linux CPU HTTP validation used the approved GGUF (verified SHA-256),
+existing llama.cpp, one thread, context 128, and a private ephemeral bearer
+token held in memory. An OS-assigned loopback port avoided existing services.
+Proxy variables were removed only from the test process. Production tokens,
+services and settings were not changed.
+
+Sanitized SSE observations: first content at 1050.78 ms, subsequent content at
+1077.28, 1110.97, 1145.88 ms, continuing through 3140.59 ms; terminal `stop`
+at 3240.98 ms, runtime usage at 3241.07 ms (35 prompt, 62 completion,
+97 total tokens), `[DONE]` at 3241.08 ms. HTTP status was 200.
+These are real network chunk arrival measurements, not token-level ITL or
+an Open WebUI browser trace.
+
+Request cancellation returned 200; after completion, cancellation and recovery,
+session snapshots each showed no active request, zero pending requests and
+zero reserved bytes. The next real request returned `recovered` (HTTP 200).
+The owned runtime was confirmed stopped after service cleanup.
+
+Reserve remained **536870912 bytes (512 MiB)**. Available RAM was
+4119949312 bytes before the run and 3979812864 bytes after cleanup. Total host
+RAM fluctuations are not reservation leaks. The earlier approximately 1.5 GiB
+measurement is historical: context 2048 must not be expected to reject under
+today's larger available budget. No reserve or admission threshold was changed.
+
+Corrections to earlier claims:
+
+- Prior logs show `Address already in use` for attempted API starts. This does
+  not prove terminal sessions had distinct network namespaces, nor that the
+  browser used the newly attempted process. Earlier namespace diagnosis and
+  exact browser-process provenance remain unverified.
+- Browser generation and recovery are retained as observed historical UI
+  evidence. `Generating...` followed by completion is insufficient by itself
+  for browser incremental streaming PASS. The HTTP trace above closes the
+  backend trace gap only.
+- Two conversations for one user do not establish concurrent cache isolation.
+  The API shares a model session; the adapter defaults to `cache_prompt=False`.
+  The specification's cache-isolation gate remains unverified.
+- The temporary WebUI database copy and old development environments no longer
+  exist. The original WebUI installation remains available; no original chats
+  were read or modified in this verification.
+
+CI 48293647974 at remote E1 failed Ruff formatting on Python 3.11 and 3.12;
+E1 API run 48293647863 succeeded. Current local lint/format checks pass, but
+there is no hosted CI PASS for unpublished local changes.
+
+Remaining gates: browser streaming provenance, required concurrent isolation,
+owner-authorized token cutover and post-cutover clients, current published CI,
+and final owner review. No milestone transition, push, PR or release occurred.
+
 **Status: EXTENDED HOSTED CPU PROTOCOL PASSED — CLIENT CHECKS AND FINAL CI PENDING.**
 
 The repair checkpoint preserves the nine preceding E1 commits. It adds synchronous
@@ -248,3 +318,69 @@ four startup/freshness cases pass under the same delay. The unchanged local
 full suite reported 210 passed and eight failures; this checkpoint reports 213
 passed and six failures (the remaining failing IDs match the unchanged baseline).
 Ruff and packaging were not available locally. No production code was changed.
+
+## Final integration acceptance attempt (2026-12-10)
+
+The previous browser failure was caused by separate terminal execution
+namespaces: services started in different sessions could not reliably share
+loopback connectivity. A coordinated runner was used for the temporary WebUI
+copy with explicit `DATA_DIR`; the original installation and database were not
+modified.
+
+The browser environment used Open WebUI 0.14.0, model `approved`, supported
+`function_calling=legacy`, the protected local API token file, and isolated
+context length 128. Production configuration remained unchanged with its
+512 MiB safety reserve.
+
+Browser results:
+
+- Basic generation: PASS. The browser received `готово` from `approved`.
+- Streaming: PASS. The UI showed `Generating...`, then displayed a completed
+  multi-word response and `Response complete`.
+- Cancellation: PASS with limitation. The Stop control interrupted a long
+  generation, leaving a partial response; a subsequent request succeeded.
+- Recovery: PASS. After cancellation, the browser generated `recovered`.
+- Session isolation: PASS for two independent conversations in the preserved
+  test account. The alpha and beta conversations remained separate. A second
+  user was not created.
+
+Resource admission evidence:
+
+- Available RAM was approximately 1.59 GiB and swap was essentially exhausted.
+- The model file is 491,400,032 bytes.
+- Context 2048 was rejected by the reserve-aware admission budget.
+- Context 128 was admitted and produced real inference through the browser.
+- The 512 MiB safety reserve was not lowered or disabled.
+- The successful post-cancellation request shows that request accounting was
+  released sufficiently for recovery; no accounting defect was found.
+
+Authentication uses one bearer token loaded from an owner-only file and compared
+with constant-time equality. The implementation has no overlapping token set
+or revocation endpoint; replacement requires a controlled file cutover and
+service restart. Production token rotation was not performed without explicit
+owner authorization. No token value is recorded here.
+
+The current local regression result is 233 passed, 1 skipped. Ruff lint and
+format checks, wheel/sdist build, clean wheel installation, package import and
+CLI help smoke test passed. The current HEAD has not been published, so no
+GitHub Actions result exists for it. E1 remains NO-GO pending authorized token
+rotation and independent acceptance review.
+
+## Independent review and rotation preparation (2026-12-10)
+
+An independent read-only review was completed in
+`docs/E1_INDEPENDENT_REVIEW.md`. It confirms the implementation-level
+authentication, tools-field, admission and cleanup claims. It qualifies the
+browser evidence: the retained UI evidence does not provide a network-level
+SSE/chunk trace, and the session test covered two conversations for one user,
+not two users or concurrent multi-user isolation.
+
+The secure cutover procedure is documented in
+`docs/E1_TOKEN_ROTATION_RUNBOOK.md`. Production token rotation was deliberately
+not performed. The API has one active token with no overlap or revocation
+endpoint, so replacement requires owner authorization, a protected backup,
+service restart and client updates.
+
+Independent recommendation: **CONDITIONAL ACCEPT** for the implementation and
+current evidence; final E1 closure remains **NO-GO** until the owner authorizes
+token rotation and completes the remaining independent review actions.
