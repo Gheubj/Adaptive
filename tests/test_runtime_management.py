@@ -89,6 +89,7 @@ def test_trusted_runtime_provenance_binds_digest_identity_and_workflow() -> None
                 "llamacpp-a300a9c33462f23d9d61e951650d249486f2b0f6-linux-x86_64-cpu-ci-49118823064"
             ),
             "sha256": "5626fe2fd9a628863182ee314d45a99c4496120d51d3834309aa80849da82db3",
+            "executable_sha256": "3cc23f39223dd86aba81d74b02a6caa385fb1e457f266afd3f6cb9f249496cca",
             "download_url": "https://example.invalid/runtime.tar.gz",
             "provenance_status": "authenticated",
             "provenance_reference": "github://Gheubj/Adaptive/actions/runs/49118823064",
@@ -99,7 +100,9 @@ def test_trusted_runtime_provenance_binds_digest_identity_and_workflow() -> None
         verify_trusted_provenance(trusted.model_copy(update={"sha256": "0" * 64}))
     with pytest.raises(InstallationError, match="trusted catalog"):
         verify_trusted_provenance(
-            trusted.model_copy(update={"provenance_reference": "github://attacker/actions/runs/1"})
+            trusted.model_copy(
+                update={"provenance_reference": "github://attacker/actions/runs/1"}
+            )
         )
 
 

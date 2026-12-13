@@ -47,15 +47,17 @@ def verify_trusted_provenance(manifest: RuntimeArtifactManifest) -> None:
     trust_path = Path(str(files("adaptive_local.runtimes").joinpath("trust.json")))
     records = json.loads(trust_path.read_text()).get("artifacts", [])
     for record in records:
+        expected_reference = (
+            f"github://Gheubj/Adaptive/actions/runs/{record.get('attestation_run')}"
+        )
         if (
             record.get("artifact_id") == manifest.artifact_id
             and record.get("archive_sha256") == manifest.sha256
+            and record.get("executable_sha256") == manifest.executable_sha256
             and record.get("source_commit") == manifest.upstream_commit
             and record.get("repository") == "Gheubj/Adaptive"
             and record.get("workflow") == ".github/workflows/quick-setup-runtime.yml"
-            and str(manifest.provenance_reference or "").startswith(
-                "github://Gheubj/Adaptive/actions/runs/"
-            )
+            and manifest.provenance_reference == expected_reference
         ):
             return
     raise InstallationError("runtime provenance is not present in the packaged trusted catalog")
