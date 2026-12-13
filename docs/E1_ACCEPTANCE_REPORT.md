@@ -59,9 +59,12 @@ Post-rotation client validation (2026-12-13):
 - Browser cancellation via Stop left a partial response; a subsequent request
   returned the expected recovery marker. A second synthetic chat had a distinct
   conversation ID and independent response. No original chats were inspected.
-- Existing Continue configuration had no Adaptive endpoint, so Continue is
-  **NOT_CONFIGURED/NOT_TESTED** after rotation; no unrelated provider settings
-  were changed.
+- Existing Continue configuration had no Adaptive endpoint. A second
+  `Adaptive Local E1` OpenAI-compatible model was added without changing the
+  existing Ollama or unrelated provider entries; its replacement token is
+  referenced through owner-only `~/.continue/.env`. No Continue executable or
+  VS Code extension was available in this environment, so the real Continue
+  smoke remains **NOT_TESTED**.
 - The API accepted `tools=[]` and `tools=null` with HTTP 200 and rejected a
   populated function definition with HTTP 400. This is neutral-field
   compatibility, not function-calling support.

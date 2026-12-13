@@ -8,7 +8,7 @@ file printed by `adaptive serve`.
 |---|---|---|
 | OpenAI Python SDK | `base_url=http://127.0.0.1:8080/v1`, `api_key=<token>` | Real SDK CPU smoke passed in runs 48073267699 and 48076542199 |
 | Open WebUI | OpenAI-compatible connection, loopback URL and token | Real existing-installation discovery, generation, streaming, cancellation/recovery and independent-chat checks PASS; populated tools rejected |
-| Continue | OpenAI-compatible provider, loopback URL and token | Pending real clean-install run |
+| Continue | OpenAI-compatible provider, loopback URL and token | Historical owner text-chat PASS; current local config prepared, real post-rotation smoke NOT_TESTED because client executable/extension is unavailable |
 
 Supported routes are `GET /v1/models`, `POST /v1/chat/completions` and
 `POST /v1/requests/{id}/cancel`. Streaming uses OpenAI SSE chunks followed by
