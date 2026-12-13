@@ -129,6 +129,9 @@ def _parser() -> argparse.ArgumentParser:
     pull.add_argument("--json", action="store_true", dest="as_json")
     setup = commands.add_parser("setup", help="guided, explicit local-model onboarding")
     setup.add_argument("--query")
+    setup.add_argument("--model-repo", help="exact reviewed Hugging Face repository")
+    setup.add_argument("--model-filename", help="exact reviewed GGUF filename")
+    setup.add_argument("--model-revision", help="exact reviewed immutable model revision")
     setup.add_argument("--task", default="general chat")
     setup.add_argument("--language")
     setup.add_argument(
@@ -740,6 +743,33 @@ def _hub_command(args: argparse.Namespace, config) -> int:
             )
         return 0
     if args.command == "setup":
+        reviewed_selection = None
+        if args.model_repo or args.model_filename or args.model_revision:
+            if not (args.model_repo and args.model_filename and args.model_revision):
+                raise ValueError(
+                    "reviewed model setup requires --model-repo, --model-filename "
+                    "and --model-revision"
+                )
+            reviewed_model = hub.metadata(args.model_repo)
+            if reviewed_model.revision != args.model_revision:
+                raise ValueError("remote revision differs from the reviewed model revision")
+            reviewed_artifact = next(
+                (item for item in reviewed_model.files if item.name == args.model_filename),
+                None,
+            )
+            if reviewed_artifact is None:
+                raise ValueError("reviewed GGUF artifact was not found in model metadata")
+            reviewed_selection = hub.recommend((reviewed_model,), preferences)
+            reviewed_selection = next(
+                (
+                    item
+                    for item in reviewed_selection
+                    if item.artifact.name == reviewed_artifact.name
+                ),
+                None,
+            )
+            if reviewed_selection is None:
+                raise ValueError("reviewed GGUF artifact is not compatible with this host")
         paths = user_paths(args.home)
         paths["root"].mkdir(parents=True, exist_ok=True)
         # Setup is the one command allowed to create the stable per-user layout.  An
@@ -919,7 +949,7 @@ def _hub_command(args: argparse.Namespace, config) -> int:
                 raise ValueError("noninteractive setup download requires --yes")
             if not recommendations:
                 raise ValueError("no compatible model recommendation is available")
-            chosen = recommendations[0]
+            chosen = reviewed_selection or recommendations[0]
             item = hub.pull(
                 chosen.model,
                 chosen.artifact,
