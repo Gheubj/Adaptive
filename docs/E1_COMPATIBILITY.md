@@ -1,5 +1,14 @@
 # E1 Local API compatibility matrix
 
+Current status (2026-12-13): published HEAD is
+`1ec11cba4b25778136759b438fe96363999f8b75`; hosted CI passed and the existing
+Open WebUI installation passed real post-rotation checks. Continue's private
+endpoint configuration is prepared, but a post-rotation real-client smoke is
+NOT_TESTED because the client executable/extension is unavailable. Historical
+owner-run Continue evidence remains preserved. Prompt-cache reuse is disabled
+in the validated configuration; concurrent cache-reuse isolation is not
+claimed.
+
 The E1 service is intentionally a small OpenAI-compatible subset. Configure
 clients with `http://127.0.0.1:8080/v1` and the bearer token stored in the token
 file printed by `adaptive serve`.
@@ -31,4 +40,4 @@ The token is generated once at `.adaptive/api.token` with owner-only
 permissions. Keep it local; it is not included in diagnostics or logs.
 
 See [the real-client acceptance procedure](E1_CLIENT_VALIDATION.md). Third-party
-client compatibility remains unverified.
+client compatibility remains limited to the matrix above.

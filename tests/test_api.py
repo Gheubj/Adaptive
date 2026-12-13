@@ -362,6 +362,41 @@ def test_nonempty_tools_field_remains_unsupported(tmp_path):
     api.close()
 
 
+@pytest.mark.parametrize("role", [[], {}, 1, None])
+def test_http_rejects_non_string_message_roles_with_structured_400(tmp_path, role):
+    api = service(tmp_path)
+    from http.server import ThreadingHTTPServer
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(api))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        body = json.dumps(_payload(messages=[{"role": role, "content": "ok"}])).encode()
+        connection = HTTPConnection("127.0.0.1", server.server_port, timeout=2)
+        connection.request(
+            "POST",
+            "/v1/chat/completions",
+            body=body,
+            headers={
+                "Host": "127.0.0.1",
+                "Authorization": "Bearer " + api.token,
+                "Content-Type": "application/json",
+                "Content-Length": str(len(body)),
+            },
+        )
+        response = connection.getresponse()
+        assert response.status == 400
+        payload = json.loads(response.read())
+        assert payload["error"] == {
+            "type": "invalid_request_error",
+            "message": "only text messages are supported",
+        }
+    finally:
+        server.shutdown()
+        server.server_close()
+        api.close()
+
+
 def test_unsupported_field_diagnostics_are_bounded(tmp_path):
     api = service(tmp_path)
     try:

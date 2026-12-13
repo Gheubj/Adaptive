@@ -2,6 +2,17 @@
 
 ## Evidence correction, 2026-12-13
 
+Current delivery status: published HEAD is
+`1ec11cba4b25778136759b438fe96363999f8b75`; PR #14 is open as a draft and all
+required hosted workflows passed for that HEAD. Token rotation succeeded: the
+replacement token authenticated, the previous token was rejected, and the
+existing Open WebUI installation recovered. The local Continue endpoint is
+configured privately, but the post-rotation real client smoke is NOT_TESTED
+because no Continue executable or VS Code extension is installed. Historical
+owner-run Continue evidence remains valid for its original token/configuration.
+Prompt-cache reuse is disabled (`cache_prompt=False`) in the validated E1 path;
+this review does not claim concurrent cache-reuse isolation.
+
 This document is a separate review pass in the same assistant task, not proof
 of review by an independent person. The earlier conclusion is conditional;
 final owner/independent reviewer acceptance is still required.
@@ -18,8 +29,9 @@ failed with address-in-use, so browser process provenance was ambiguous.
 The December 13 test instead owns its server on an OS-assigned port and verifies
 its exact real adapter. The fresh suite again passed 233 tests, with one skip.
 
-Formal final E1 recommendation remains **NO-GO** until all required evidence,
-authorized rotation, published CI and owner review are complete.
+Formal final E1 recommendation is **CONDITIONAL ACCEPT** pending owner review,
+the focused follow-up CI, and resolution or explicit acceptance of the
+post-rotation Continue smoke limitation.
 
 Date: 2026-12-10
 Reviewed HEAD: `a394ede6ffc53e3989ecdb2a0c33cce35de84eb`

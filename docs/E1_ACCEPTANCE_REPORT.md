@@ -2,18 +2,14 @@
 
 ## Current evidence reconciliation — 2026-12-13
 
-Decision: **CONDITIONAL ACCEPT pending owner review and normal GitHub delivery**.
+Decision: **CONDITIONAL ACCEPT — ready for owner review; do not merge yet**.
 Historical entries below are preserved; this section qualifies their evidence
 scope.
 
-Reconciled implementation: `0dc19dd` (merge commit `c7c0c26` preserves remote
-E1 history and local audited work).
-Remote E1 remains `252d2bb008e5d8c89d3418988f685a247df93286`; main remains
-`435fd0a33b476a9e9cf909b6a2adb2c74e209286` after fetch. The local E1 work
-is squashed onto main, not a descendant of remote E1: their merge base is
-main. Four unpublished commits and all three existing documentation changes
-were preserved. A future ordinary push requires ancestry reconciliation;
-force-push is not authorized.
+Published E1 HEAD: `1ec11cba4b25778136759b438fe96363999f8b75`. PR #14 is open as
+a single draft targeting `main`; no merge or release has occurred. The branch
+was published with a normal push and preserves the safety branch and Phase 8/
+Phase 9 branches.
 
 Fresh Python 3.12 validation on the reconciled implementation:
 
@@ -62,9 +58,10 @@ Post-rotation client validation (2026-12-13):
 - Existing Continue configuration had no Adaptive endpoint. A second
   `Adaptive Local E1` OpenAI-compatible model was added without changing the
   existing Ollama or unrelated provider entries; its replacement token is
-  referenced through owner-only `~/.continue/.env`. No Continue executable or
-  VS Code extension was available in this environment, so the real Continue
-  smoke remains **NOT_TESTED**.
+  referenced through an owner-only local secret file. No Continue executable or
+  VS Code extension was available in this environment, so the post-rotation
+  real Continue smoke remains **NOT_TESTED**. Historical owner-run Continue
+  text-chat/stream/cancel-recovery evidence remains preserved and is not erased.
 - The API accepted `tools=[]` and `tools=null` with HTTP 200 and rejected a
   populated function definition with HTTP 400. This is neutral-field
   compatibility, not function-calling support.
@@ -90,11 +87,14 @@ CI 48293647974 at remote E1 failed Ruff formatting on Python 3.11 and 3.12;
 E1 API run 48293647863 succeeded. Current local lint/format checks pass, but
 there is no hosted CI PASS for unpublished local changes.
 
-Remaining gates: owner review, a hosted CI run for the reconciled unpublished
-commits, and normal push/PR authorization. No milestone transition, merge into
-main, or release occurred.
+Hosted CI for published HEAD passed: CI run `49099832186`, E1 API run
+`49099832183`, and real CPU run `49099828427`. The focused malformed-role
+robustness fix passed the local focused test (4 malformed role types) and full
+regression suite; its follow-up publication and CI are pending. Remaining release
+blockers are owner review, real post-rotation Continue smoke (or explicit
+owner acceptance of its unavailable-client limitation), and PR approval.
 
-**Status: EXTENDED HOSTED CPU PROTOCOL PASSED — CLIENT CHECKS AND FINAL CI PENDING.**
+**Status: E1 implementation and hosted validation passed; final owner review pending.**
 
 The repair checkpoint preserves the nine preceding E1 commits. It adds synchronous
 stream admission, registered-only model resolution, bounded connections, explicit SSE

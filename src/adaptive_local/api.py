@@ -81,14 +81,16 @@ def _messages(messages: Any) -> tuple[tuple[str, str], ...]:
         raise ApiError(400, "invalid_request_error", "messages must be a non-empty array")
     result: list[tuple[str, str]] = []
     for item in messages:
+        role = item.get("role") if isinstance(item, dict) else None
         if (
             not isinstance(item, dict)
             or set(item) != {"role", "content"}
-            or item.get("role") not in {"system", "user", "assistant"}
+            or not isinstance(role, str)
+            or role not in {"system", "user", "assistant"}
             or not isinstance(item.get("content"), str)
         ):
             raise ApiError(400, "invalid_request_error", "only text messages are supported")
-        result.append((item["role"], item["content"]))
+        result.append((role, item["content"]))
     return tuple(result)
 
 

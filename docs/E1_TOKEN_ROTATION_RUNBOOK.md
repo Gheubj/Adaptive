@@ -1,18 +1,29 @@
 # E1 API Token Rotation Runbook
 
+## Completed cutover status — 2026-12-13
+
+The authorized local rotation completed successfully. The replacement token is
+stored in the protected configured token path, the previous token is rejected,
+and the 512 MiB reserve is unchanged. The existing Open WebUI configuration was
+updated and verified; the local Continue configuration was prepared without
+embedding a credential in the repository. Post-rotation Continue execution is
+NOT_TESTED because the client executable/extension is unavailable. Published
+E1 HEAD is `1ec11cba4b25778136759b438fe96363999f8b75`; hosted CI passed for that
+HEAD. Keep all instructions below portable: use `/path/to/adaptive.toml`,
+`/path/to/api.token`, `/path/to/llama-server` and `/path/to/model.gguf` rather
+than private machine paths.
+
 ## Local reconciliation and approval scope (2026-12-13)
 
-Two distinct candidate token files exist, both mode 600:
-`/home/gheubj/.adaptive-e1/api.token` and
-`/home/gheubj/Documents/ChatGPT/Adaptive/.adaptive/api.token`.
+Two distinct candidate token files may exist, both expected to be mode 600:
+`/path/to/active/api.token` and `/path/to/repository/.adaptive/api.token`.
 Do not assume the former is active merely because it appears in the handoff.
 Before cutover, identify the service owning the intended listener and its
 explicit token-file path. Do not dump process environments or credential values.
 
-Continue configuration files exist at `/home/gheubj/.continue/config.yaml` and
-`/home/gheubj/.continue/config.json`; determine which is active before changing
-either. WebUI's original data directory is
-`/home/gheubj/Adaptive-E1-WebUI/data`; the prior `/tmp` acceptance copy is gone.
+Continue configuration files may exist at `/path/to/continue/config.yaml` and
+`/path/to/continue/config.json`; determine which is active before changing
+either. Use the owner's existing WebUI data directory; do not publish its path.
 Back up SQLite consistently (online backup or graceful application stop), not
 by copying a live database while ignoring WAL files. Protect backups with a
 0700 directory and 0600 files. A 0600 mode alone is not proof of file ownership.
