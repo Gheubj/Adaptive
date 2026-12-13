@@ -9,12 +9,17 @@ import tarfile
 import zipfile
 from importlib.resources import files
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
 from adaptive_local.runtimes.errors import ArtifactIntegrityError, InstallationError
 from adaptive_local.runtimes.schemas import RuntimeArtifactManifest
+
+_MAX_REDIRECTS = 3
+_APPROVED_REDIRECT_HOSTS = frozenset(
+    {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+)
 
 
 def sha256_file(path: Path) -> str:
@@ -144,26 +149,43 @@ def download_verified_artifact(
     )
     try:
         headers = {"Range": f"bytes={offset}-"} if offset else {}
-        with session.stream("GET", url, headers=headers) as response:
-            if 300 <= response.status_code < 400:
-                raise InstallationError("artifact download redirect was rejected")
-            if offset:
-                content_range = response.headers.get("content-range", "")
-                if response.status_code != 206 or not content_range.startswith(f"bytes {offset}-"):
-                    raise InstallationError("partial download cannot be resumed safely")
-            elif response.status_code != 200:
-                raise InstallationError("artifact server returned an unexpected status")
-            response.raise_for_status()
-            received = offset
-            mode = "ab" if offset else "xb"
-            with partial.open(mode) as stream:
-                for chunk in response.iter_bytes(1024 * 1024):
-                    received += len(chunk)
-                    if received > manifest.archive_size:
-                        raise ArtifactIntegrityError("download exceeds pinned artifact size")
-                    stream.write(chunk)
-                stream.flush()
-                os.fsync(stream.fileno())
+        for redirect_count in range(_MAX_REDIRECTS + 1):
+            with session.stream("GET", url, headers=headers) as response:
+                if 300 <= response.status_code < 400:
+                    location = response.headers.get("location")
+                    if not location or redirect_count == _MAX_REDIRECTS:
+                        raise InstallationError("artifact download redirect was rejected")
+                    redirected = urljoin(url, location)
+                    parsed_redirect = urlparse(redirected)
+                    if (
+                        parsed_redirect.scheme != "https"
+                        or parsed_redirect.hostname not in _APPROVED_REDIRECT_HOSTS
+                    ):
+                        raise InstallationError("artifact download redirect was rejected")
+                    url = redirected
+                    continue
+                final_response = response
+                break
+        else:
+            raise InstallationError("artifact download redirect limit was exceeded")
+        response = final_response
+        if offset:
+            content_range = response.headers.get("content-range", "")
+            if response.status_code != 206 or not content_range.startswith(f"bytes {offset}-"):
+                raise InstallationError("partial download cannot be resumed safely")
+        elif response.status_code != 200:
+            raise InstallationError("artifact server returned an unexpected status")
+        response.raise_for_status()
+        received = offset
+        mode = "ab" if offset else "xb"
+        with partial.open(mode) as stream:
+            for chunk in response.iter_bytes(1024 * 1024):
+                received += len(chunk)
+                if received > manifest.archive_size:
+                    raise ArtifactIntegrityError("download exceeds pinned artifact size")
+                stream.write(chunk)
+            stream.flush()
+            os.fsync(stream.fileno())
         verify_file(partial, manifest.sha256, manifest.archive_size)
         os.replace(partial, target)
         return target

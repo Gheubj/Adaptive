@@ -52,7 +52,7 @@ from adaptive_local.resources.linux_controls import LinuxResourceControlBackend
 from adaptive_local.resources.monitor import ResourceMonitor, collect_snapshot
 from adaptive_local.resources.schemas import AdmissionRequest
 from adaptive_local.resources.session import ManagedRuntimeSession, RequestState, SessionRequest
-from adaptive_local.runtimes.artifacts import load_catalog
+from adaptive_local.runtimes.artifacts import load_catalog, sha256_file
 from adaptive_local.runtimes.base import GenerationRequest
 from adaptive_local.runtimes.cache import RuntimeCache
 from adaptive_local.runtimes.errors import RuntimeManagementError
@@ -311,6 +311,29 @@ def _runtime_cache(args: argparse.Namespace) -> RuntimeCache:
 def _catalog():
     path = Path(str(files("adaptive_local.runtimes").joinpath("catalog.json")))
     return load_catalog(path)
+
+
+def _downloadable_runtime_artifact():
+    candidates = tuple(
+        item
+        for item in _catalog()
+        if item.download_url is not None and item.provenance_status == "authenticated"
+    )
+    if len(candidates) != 1:
+        raise ValueError(
+            "Quick Setup requires exactly one authenticated downloadable CPU runtime artifact"
+        )
+    return candidates[0]
+
+
+def _artifact_for_archive(archive: Path):
+    if not archive.is_file():
+        raise ValueError(f"runtime archive was not found: {archive}")
+    digest = sha256_file(archive)
+    matches = tuple(item for item in _catalog() if item.sha256 == digest)
+    if len(matches) != 1:
+        raise ValueError("runtime archive does not match exactly one catalog artifact")
+    return matches[0]
 
 
 def _contract_evidence(
@@ -736,10 +759,7 @@ def _hub_command(args: argparse.Namespace, config) -> int:
         if args.runtime_archive:
             if not args.yes:
                 raise ValueError("runtime installation requires --yes after reviewing the archive")
-            artifacts = {item.artifact_id: item for item in _catalog()}
-            if len(artifacts) != 1:
-                raise ValueError("Quick Setup requires exactly one approved CPU runtime artifact")
-            artifact = next(iter(artifacts.values()))
+            artifact = _artifact_for_archive(args.runtime_archive)
             installer = RuntimeInstaller(RuntimeCache(paths["runtime_cache"]))
             installed = installer.install_local_archive(
                 installer.plan(artifact),
@@ -748,10 +768,7 @@ def _hub_command(args: argparse.Namespace, config) -> int:
             )
             runtime_path = installed.installation_path / artifact.executable_path
         if not runtime_path.is_file() and args.download and args.yes:
-            artifacts = {item.artifact_id: item for item in _catalog()}
-            if len(artifacts) != 1:
-                raise ValueError("Quick Setup requires exactly one approved CPU runtime artifact")
-            artifact = next(iter(artifacts.values()))
+            artifact = _downloadable_runtime_artifact()
             installer = RuntimeInstaller(RuntimeCache(paths["runtime_cache"]))
             plan = installer.plan(artifact)
             archive = installer.download(plan, approved=True)
@@ -783,12 +800,7 @@ def _hub_command(args: argparse.Namespace, config) -> int:
                 if consent != "yes":
                     print("Setup paused; runtime was not installed.")
                     return 0
-                artifacts = {item.artifact_id: item for item in _catalog()}
-                if len(artifacts) != 1:
-                    raise ValueError(
-                        "Quick Setup requires exactly one approved CPU runtime artifact"
-                    )
-                artifact = next(iter(artifacts.values()))
+                artifact = _downloadable_runtime_artifact()
                 installer = RuntimeInstaller(RuntimeCache(paths["runtime_cache"]))
                 plan = installer.plan(artifact)
                 archive = installer.download(plan, approved=True)

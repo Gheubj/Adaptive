@@ -304,6 +304,36 @@ def test_secure_download_rejects_redirect(tmp_path: Path) -> None:
             )
 
 
+def test_secure_download_allows_only_approved_release_redirect(tmp_path: Path) -> None:
+    archive, artifact = _archive(tmp_path)
+    artifact = artifact.model_copy(
+        update={
+            "download_url": "https://github.com/Gheubj/Adaptive/releases/download/x/runtime.tar.gz",
+            "provenance_status": "authenticated",
+            "provenance_reference": "test-signature",
+        }
+    )
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        if len(calls) == 1:
+            return httpx.Response(
+                302,
+                headers={"location": "https://release-assets.githubusercontent.com/x"},
+            )
+        return httpx.Response(200, content=archive.read_bytes())
+
+    transport = httpx.MockTransport(handler)
+    target = tmp_path / "downloads" / "runtime.tar.gz"
+    with httpx.Client(transport=transport, follow_redirects=False) as client:
+        assert download_verified_artifact(artifact, target, approved=True, client=client) == target
+    assert calls == [
+        "https://github.com/Gheubj/Adaptive/releases/download/x/runtime.tar.gz",
+        "https://release-assets.githubusercontent.com/x",
+    ]
+
+
 def test_network_runtime_requires_authenticated_provenance(tmp_path: Path) -> None:
     _archive_path, artifact = _archive(tmp_path)
     with pytest.raises(ValueError, match="authenticated provenance"):
