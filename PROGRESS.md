@@ -109,9 +109,12 @@ authenticated-provenance gate for network runtime artifacts. The producer-side
 runtime workflow emits deterministic candidate archives but deliberately leaves
 external signing pending; the checked-in E1 runtime remains local-only.
 
-Focused and full regression checks pass: `247 passed, 1 skipped`; Ruff lint and
-formatting pass; wheel/sdist build and clean wheel installation pass. A real clean
-installation with a distributable authenticated runtime/model has not yet been
-claimed because no approved public runtime artifact exists. The branch must not be
-merged or released until that evidence and the remaining first-inference workflow
-are independently reviewed.
+Focused and full regression checks pass: `250 passed, 1 skipped`; Ruff lint and
+formatting pass; wheel/sdist build and clean wheel installation pass. The hosted
+portable-runtime workflow passed on commit `3afa41e` (run
+`49148027895`), including `GGML_NATIVE=OFF`, bundled shared libraries, license
+notice and GitHub build attestation. A real clean installation with a
+distributable authenticated runtime/model has not yet been claimed because the
+checked-in catalog still has no approved public download URL. Managed first
+inference and authenticated loopback API verification passed locally with the
+512 MiB reserve.

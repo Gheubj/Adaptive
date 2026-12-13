@@ -17,8 +17,9 @@ The producer workflow is `.github/workflows/quick-setup-runtime.yml`, using
    `download_url`.
 
 The script emits `authentication_status=pending_external_signature` by default.
-The controlled CI workflow emits authenticated metadata and a GitHub build
-attestation. The packaged `runtimes/trust.json` is the local trust anchor: the
+The controlled CI workflow passed on commit `3afa41e` in Actions run
+`49148027895`, emitting authenticated metadata and a GitHub build attestation.
+The packaged `runtimes/trust.json` is the local trust anchor: the
 installer requires an exact artifact digest, pinned source commit, repository,
 workflow identity and GitHub Actions provenance reference. A user-supplied
 manifest therefore cannot become trusted merely by setting an authentication field.
@@ -38,4 +39,5 @@ approved by the owner.
 The current checked-in catalog remains `local_only` and has no download URL.
 Automatic runtime installation is implemented for an authenticated network catalog
 entry, but the ordinary-user path remains blocked until the owner authorizes a
-stable public artifact URL and adds its immutable trust-anchor record.
+stable public artifact URL and adds its immutable trust-anchor record. The hosted
+candidate is validation evidence, not a public release.

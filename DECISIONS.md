@@ -212,5 +212,9 @@ commands emit private guidance only and do not rewrite third-party configuration
 Network runtime manifests must carry authenticated provenance in addition to a
 SHA-256 digest. The installer resumes only a matching HTTP range, verifies the
 complete archive and executable before activation, and preserves rollback state.
-The checked-in local runtime has no download URL and cannot be advertised as a
-public artifact. Producer output therefore remains pending external signature.
+The portable producer workflow passed on `3afa41e` in Actions run
+`49148027895` with an attested candidate artifact. The checked-in local runtime
+catalog still has no download URL and cannot be advertised as a public artifact;
+publication, immutable trust-anchor registration for the published URL, and the
+empty-environment clean-download experiment remain owner-authorized follow-up
+work.
