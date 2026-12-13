@@ -113,7 +113,11 @@ class RuntimeArtifactManifest(StrictModel):
     download_url: HttpUrl | None = None
     provenance_status: Literal["authenticated", "local_only", "unverified"] = "unverified"
     provenance_reference: str | None = None
-    artifact_origin: Literal["upstream_release", "locally_built_from_pinned_source"]
+    artifact_origin: Literal[
+        "upstream_release",
+        "locally_built_from_pinned_source",
+        "authenticated_adaptive_prerelease",
+    ]
     platform: str
     architecture: str
     compute_backend: str
@@ -129,7 +133,7 @@ class RuntimeArtifactManifest(StrictModel):
     license: str
     dependencies: tuple[str, ...] = ()
     validation_status: Literal["verified", "unverified", "rejected"]
-    release_channel: Literal["pinned", "experimental"]
+    release_channel: Literal["pinned", "experimental", "prerelease"]
 
     @model_validator(mode="after")
     def safe_executable_path(self) -> RuntimeArtifactManifest:

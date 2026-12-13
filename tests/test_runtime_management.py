@@ -74,9 +74,12 @@ def _archive(tmp_path: Path, artifact_id: str = "test-a"):
 
 def test_catalog_and_compatibility() -> None:
     catalog = load_catalog(Path("src/adaptive_local/runtimes/catalog.json"))
-    assert len(catalog) == 1
-    assert catalog[0].validation_status == "verified"
-    compatible, reasons = artifact_compatibility(catalog[0])
+    assert len(catalog) == 2
+    local = next(item for item in catalog if item.provenance_status == "local_only")
+    hosted = next(item for item in catalog if item.provenance_status == "authenticated")
+    assert local.validation_status == "verified"
+    assert hosted.validation_status == "verified"
+    compatible, reasons = artifact_compatibility(local)
     assert compatible
     assert reasons
 
