@@ -718,9 +718,12 @@ def _hub_command(args: argparse.Namespace, config) -> int:
             and facts.port_available
             else 1
         )
+    exact_setup = (
+        args.command == "setup" and args.model_repo and args.model_filename and args.model_revision
+    )
     models = (
         ()
-        if args.command == "setup" and args.skip_download
+        if (args.command == "setup" and (args.skip_download or exact_setup))
         else hub.search(getattr(args, "query", None), limit=20)
     )
     recommendations = hub.recommend(models, preferences)
@@ -947,7 +950,7 @@ def _hub_command(args: argparse.Namespace, config) -> int:
         elif args.download:
             if not args.yes:
                 raise ValueError("noninteractive setup download requires --yes")
-            if not recommendations:
+            if not recommendations and reviewed_selection is None:
                 raise ValueError("no compatible model recommendation is available")
             chosen = reviewed_selection or recommendations[0]
             item = hub.pull(
