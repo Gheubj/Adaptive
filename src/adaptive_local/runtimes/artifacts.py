@@ -164,28 +164,28 @@ def download_verified_artifact(
                         raise InstallationError("artifact download redirect was rejected")
                     url = redirected
                     continue
-                final_response = response
+                if offset:
+                    content_range = response.headers.get("content-range", "")
+                    if response.status_code != 206 or not content_range.startswith(
+                        f"bytes {offset}-"
+                    ):
+                        raise InstallationError("partial download cannot be resumed safely")
+                elif response.status_code != 200:
+                    raise InstallationError("artifact server returned an unexpected status")
+                response.raise_for_status()
+                received = offset
+                mode = "ab" if offset else "xb"
+                with partial.open(mode) as stream:
+                    for chunk in response.iter_bytes(1024 * 1024):
+                        received += len(chunk)
+                        if received > manifest.archive_size:
+                            raise ArtifactIntegrityError("download exceeds pinned artifact size")
+                        stream.write(chunk)
+                    stream.flush()
+                    os.fsync(stream.fileno())
                 break
         else:
             raise InstallationError("artifact download redirect limit was exceeded")
-        response = final_response
-        if offset:
-            content_range = response.headers.get("content-range", "")
-            if response.status_code != 206 or not content_range.startswith(f"bytes {offset}-"):
-                raise InstallationError("partial download cannot be resumed safely")
-        elif response.status_code != 200:
-            raise InstallationError("artifact server returned an unexpected status")
-        response.raise_for_status()
-        received = offset
-        mode = "ab" if offset else "xb"
-        with partial.open(mode) as stream:
-            for chunk in response.iter_bytes(1024 * 1024):
-                received += len(chunk)
-                if received > manifest.archive_size:
-                    raise ArtifactIntegrityError("download exceeds pinned artifact size")
-                stream.write(chunk)
-            stream.flush()
-            os.fsync(stream.fileno())
         verify_file(partial, manifest.sha256, manifest.archive_size)
         os.replace(partial, target)
         return target
