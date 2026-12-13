@@ -32,6 +32,17 @@ def test_legacy_config_keeps_local_keys_and_warns(tmp_path):
     assert any("default_routing_mode" in item for item in loaded.migration_warnings)
 
 
+def test_generated_user_config_is_discovered_without_cwd_editing(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("adaptive_local.config.settings.Path.home", lambda: tmp_path)
+    user_config = tmp_path / ".adaptive" / "adaptive.toml"
+    user_config.parent.mkdir()
+    user_config.write_text("[adaptive]\nthreads = 3\n")
+    loaded = load_config()
+    assert loaded.source == user_config
+    assert loaded.config.threads == 3
+
+
 def test_config_bounds():
     with pytest.raises(ValidationError):
         AdaptiveConfig(timeout_seconds=0)

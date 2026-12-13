@@ -37,6 +37,10 @@ _LEGACY_LOCAL_KEYS = {"registry_path", "backend_path", "request_timeout_seconds"
 
 def load_config(path: Path | None = None) -> LoadedConfig:
     configured = path or Path(os.getenv("ADAPTIVE_CONFIG", "adaptive.toml"))
+    if path is None and "ADAPTIVE_CONFIG" not in os.environ and not configured.exists():
+        user_config = Path.home() / ".adaptive" / "adaptive.toml"
+        if user_config.exists():
+            configured = user_config
     if not configured.exists():
         legacy = Path("adaptiveai.toml")
         if not path and legacy.exists():

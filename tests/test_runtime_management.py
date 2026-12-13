@@ -15,6 +15,7 @@ from adaptive_local.runtimes.artifacts import (
     load_catalog,
     safe_extract,
     verify_file,
+    verify_trusted_provenance,
 )
 from adaptive_local.runtimes.cache import RuntimeCache
 from adaptive_local.runtimes.compatibility import artifact_compatibility
@@ -73,11 +74,37 @@ def _archive(tmp_path: Path, artifact_id: str = "test-a"):
 
 def test_catalog_and_compatibility() -> None:
     catalog = load_catalog(Path("src/adaptive_local/runtimes/catalog.json"))
-    assert len(catalog) == 1
-    assert catalog[0].validation_status == "verified"
-    compatible, reasons = artifact_compatibility(catalog[0])
+    assert len(catalog) == 2
+    local = next(item for item in catalog if item.provenance_status == "local_only")
+    hosted = next(item for item in catalog if item.provenance_status == "authenticated")
+    assert local.validation_status == "verified"
+    assert hosted.validation_status == "verified"
+    compatible, reasons = artifact_compatibility(local)
     assert compatible
     assert reasons
+
+
+def test_trusted_runtime_provenance_binds_digest_identity_and_workflow() -> None:
+    catalog = load_catalog(Path("src/adaptive_local/runtimes/catalog.json"))[0]
+    trusted = catalog.model_copy(
+        update={
+            "artifact_id": (
+                "llamacpp-a300a9c33462f23d9d61e951650d249486f2b0f6-linux-x86_64-cpu-ci-49118823064"
+            ),
+            "sha256": "5626fe2fd9a628863182ee314d45a99c4496120d51d3834309aa80849da82db3",
+            "executable_sha256": "3cc23f39223dd86aba81d74b02a6caa385fb1e457f266afd3f6cb9f249496cca",
+            "download_url": "https://example.invalid/runtime.tar.gz",
+            "provenance_status": "authenticated",
+            "provenance_reference": "github://Gheubj/Adaptive/actions/runs/49118823064",
+        }
+    )
+    verify_trusted_provenance(trusted)
+    with pytest.raises(InstallationError, match="trusted catalog"):
+        verify_trusted_provenance(trusted.model_copy(update={"sha256": "0" * 64}))
+    with pytest.raises(InstallationError, match="trusted catalog"):
+        verify_trusted_provenance(
+            trusted.model_copy(update={"provenance_reference": "github://attacker/actions/runs/1"})
+        )
 
 
 def test_lifecycle_rejects_invalid_transition() -> None:
@@ -240,7 +267,11 @@ def test_integrity_lock_discovery_and_missing_rollback(tmp_path: Path) -> None:
 def test_secure_download_requires_approval_and_rejects_partial(tmp_path: Path) -> None:
     _archive_path, artifact = _archive(tmp_path)
     artifact = artifact.model_copy(
-        update={"download_url": "https://downloads.example.invalid/runtime.tar.gz"}
+        update={
+            "download_url": "https://downloads.example.invalid/runtime.tar.gz",
+            "provenance_status": "authenticated",
+            "provenance_reference": "test-signature",
+        }
     )
     target = tmp_path / "download" / "runtime.tar.gz"
     with pytest.raises(InstallationError, match="approval"):
@@ -257,7 +288,11 @@ def test_secure_download_requires_approval_and_rejects_partial(tmp_path: Path) -
 def test_secure_download_rejects_redirect(tmp_path: Path) -> None:
     _archive_path, artifact = _archive(tmp_path)
     artifact = artifact.model_copy(
-        update={"download_url": "https://downloads.example.invalid/runtime.tar.gz"}
+        update={
+            "download_url": "https://downloads.example.invalid/runtime.tar.gz",
+            "provenance_status": "authenticated",
+            "provenance_reference": "test-signature",
+        }
     )
     transport = httpx.MockTransport(
         lambda _request: httpx.Response(302, headers={"location": "https://other.invalid/x"})
@@ -267,3 +302,76 @@ def test_secure_download_rejects_redirect(tmp_path: Path) -> None:
             download_verified_artifact(
                 artifact, tmp_path / "downloads" / "runtime.tar.gz", approved=True, client=client
             )
+
+
+def test_secure_download_allows_only_approved_release_redirect(tmp_path: Path) -> None:
+    archive, artifact = _archive(tmp_path)
+    artifact = artifact.model_copy(
+        update={
+            "download_url": "https://github.com/Gheubj/Adaptive/releases/download/x/runtime.tar.gz",
+            "provenance_status": "authenticated",
+            "provenance_reference": "test-signature",
+        }
+    )
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        if len(calls) == 1:
+            return httpx.Response(
+                302,
+                headers={"location": "https://release-assets.githubusercontent.com/x"},
+            )
+        return httpx.Response(200, content=archive.read_bytes())
+
+    transport = httpx.MockTransport(handler)
+    target = tmp_path / "downloads" / "runtime.tar.gz"
+    with httpx.Client(transport=transport, follow_redirects=False) as client:
+        assert download_verified_artifact(artifact, target, approved=True, client=client) == target
+    assert calls == [
+        "https://github.com/Gheubj/Adaptive/releases/download/x/runtime.tar.gz",
+        "https://release-assets.githubusercontent.com/x",
+    ]
+
+
+def test_network_runtime_requires_authenticated_provenance(tmp_path: Path) -> None:
+    _archive_path, artifact = _archive(tmp_path)
+    with pytest.raises(ValueError, match="authenticated provenance"):
+        RuntimeArtifactManifest.model_validate(
+            {
+                **artifact.model_dump(mode="json"),
+                "download_url": "https://downloads.example.invalid/runtime.tar.gz",
+            }
+        )
+
+
+def test_secure_download_resumes_only_with_matching_range(tmp_path: Path) -> None:
+    archive, artifact = _archive(tmp_path)
+    target = tmp_path / "downloads" / "runtime.tar.gz"
+    target.parent.mkdir()
+    original = archive.read_bytes()
+    offset = len(original) // 2
+    partial = target.with_suffix(target.suffix + ".partial")
+    partial.write_bytes(original[:offset])
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["range"] = request.headers.get("range")
+        return httpx.Response(
+            206,
+            headers={"content-range": f"bytes {offset}-{len(original) - 1}/{len(original)}"},
+            content=original[offset:],
+        )
+
+    transport = httpx.MockTransport(handler)
+    artifact = artifact.model_copy(
+        update={
+            "download_url": "https://downloads.example.invalid/x",
+            "provenance_status": "authenticated",
+            "provenance_reference": "test-signature",
+        }
+    )
+    with httpx.Client(transport=transport, follow_redirects=False) as client:
+        assert download_verified_artifact(artifact, target, approved=True, client=client) == target
+    assert seen["range"] == f"bytes={offset}-"
+    assert target.read_bytes() == original

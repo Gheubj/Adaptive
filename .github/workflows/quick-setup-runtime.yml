@@ -1,0 +1,64 @@
+name: Quick Setup runtime artifact
+
+on:
+  pull_request:
+    paths:
+      - "scripts/build_runtime_artifact.py"
+      - ".github/workflows/quick-setup-runtime.yml"
+      - "src/adaptive_local/runtimes/**"
+      - "docs/QUICK_SETUP_RUNTIME_DISTRIBUTION.md"
+  push:
+    branches: [codex/adaptive-quick-setup]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  build-linux-x86_64-cpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      LLAMA_REVISION: a300a9c33462f23d9d61e951650d249486f2b0f6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Check out pinned upstream source
+        run: |
+          git clone --no-checkout --filter=blob:none https://github.com/ggml-org/llama.cpp.git "$RUNNER_TEMP/llama.cpp"
+          git -C "$RUNNER_TEMP/llama.cpp" checkout --detach "$LLAMA_REVISION"
+          test "$(git -C "$RUNNER_TEMP/llama.cpp" rev-parse HEAD)" = "$LLAMA_REVISION"
+      - name: Build documented CPU runtime
+        run: |
+          cmake -S "$RUNNER_TEMP/llama.cpp" -B "$RUNNER_TEMP/llama.cpp/build" \
+            -DGGML_NATIVE=OFF -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_BUILD_RPATH='$ORIGIN' \
+            -DCMAKE_INSTALL_RPATH='$ORIGIN' \
+            -DCMAKE_INSTALL_RPATH_USE_LINK_PATH=OFF \
+            -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
+          cmake --build "$RUNNER_TEMP/llama.cpp/build" --config Release --target llama-server -j 2
+          test -x "$RUNNER_TEMP/llama.cpp/build/bin/llama-server"
+      - name: Produce authenticated candidate artifact
+        run: |
+          python scripts/build_runtime_artifact.py \
+            --source "$RUNNER_TEMP/llama.cpp" \
+            --commit "$LLAMA_REVISION" \
+            --binary "$RUNNER_TEMP/llama.cpp/build/bin/llama-server" \
+            --artifact-id "llamacpp-${LLAMA_REVISION}-linux-x86_64-cpu-ci-${GITHUB_RUN_ID}" \
+            --output "$RUNNER_TEMP/llama-server.tar.gz" \
+            --provenance-status authenticated \
+            --provenance-reference "github://${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+      - name: Attest runtime artifact
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+        with:
+          subject-path: ${{ runner.temp }}/llama-server.tar.gz
+      - name: Upload temporary validation artifact
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        with:
+          name: adaptive-runtime-linux-x86_64-cpu-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/llama-server.tar.gz
+            ${{ runner.temp }}/llama-server.tar.gz.provenance.json
+          if-no-files-found: error
+          retention-days: 14

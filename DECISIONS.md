@@ -200,3 +200,30 @@ Prompt-cache reuse remains disabled in the validated E1 path
 Function calling, Agent Mode, autocomplete, GPU/accelerator optimization,
 other platforms and package/release publication are not part of E1. Phase 8,
 Phase 9, Quick Setup and Phase 12 require separate authorization.
+
+## ADR-0029: Quick Setup uses one stable owner-owned state root and authenticated runtime provenance
+
+Decision: the Linux x86_64 Quick Setup path reuses the existing registry, runtime
+installer, hardware collectors and API. Generated state is stored below
+`~/.adaptive` with atomic configuration writes and owner-only token permissions;
+existing explicit `--config` workflows remain supported. Continue and Open WebUI
+commands emit private guidance only and do not rewrite third-party configuration.
+
+Network runtime manifests must carry authenticated provenance in addition to a
+SHA-256 digest. The installer resumes only a matching HTTP range, verifies the
+complete archive and executable before activation, and preserves rollback state.
+The portable producer workflow passed on `3afa41e` in Actions run
+`49148027895` with an attested candidate artifact. The checked-in local runtime
+catalog still has no download URL and cannot be advertised as a public artifact;
+publication, immutable trust-anchor registration for the published URL, and the
+empty-environment clean-download experiment remain owner-authorized follow-up
+work.
+
+## ADR-0030: Quick Setup commits only after verified first inference
+
+Decision: Quick Setup stages the generated configuration, model registry and newly created token;
+it publishes them only after real managed CPU inference and authenticated loopback API generation
+return non-empty content. Existing configuration, registry, token and runtime activation metadata
+are restored on verification failure. Existing thread count and resource policy are reused, with
+the 512 MiB safety reserve enforced. This is a bounded transactional safety fix, not a new
+configuration framework.
