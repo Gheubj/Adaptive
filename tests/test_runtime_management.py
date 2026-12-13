@@ -100,9 +100,7 @@ def test_trusted_runtime_provenance_binds_digest_identity_and_workflow() -> None
         verify_trusted_provenance(trusted.model_copy(update={"sha256": "0" * 64}))
     with pytest.raises(InstallationError, match="trusted catalog"):
         verify_trusted_provenance(
-            trusted.model_copy(
-                update={"provenance_reference": "github://attacker/actions/runs/1"}
-            )
+            trusted.model_copy(update={"provenance_reference": "github://attacker/actions/runs/1"})
         )
 
 
