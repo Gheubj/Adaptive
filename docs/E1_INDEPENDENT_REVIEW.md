@@ -2,14 +2,14 @@
 
 ## Evidence correction, 2026-12-13
 
-Current delivery status: published HEAD is
-`42fa106`; PR #14 is open as a draft and all
+Current delivery status: final pre-merge HEAD is
+`c2595e5d926dab0d6061e4f71d491e066672ce5f`; PR #14 is authorized for merge and all
 required hosted workflows passed for that HEAD. Token rotation succeeded: the
 replacement token authenticated, the previous token was rejected, and the
-existing Open WebUI installation recovered. The local Continue endpoint is
-configured privately, but the post-rotation real client smoke is NOT_TESTED
-because no Continue executable or VS Code extension is installed. Historical
-owner-run Continue evidence remains valid for its original token/configuration.
+existing Open WebUI installation recovered. The owner-confirmed post-rotation
+Continue smoke passed discovery, text chat, streaming, cancellation/recovery,
+terminal handling and independent conversations. Historical owner-run Continue
+evidence remains valid for its original token/configuration.
 Prompt-cache reuse is disabled (`cache_prompt=False`) in the validated E1 path;
 this review does not claim concurrent cache-reuse isolation.
 
@@ -27,11 +27,11 @@ this is an outstanding gate, not an optional second-user enhancement.
 The previous network-namespace diagnosis was not established: an API startup
 failed with address-in-use, so browser process provenance was ambiguous.
 The December 13 test instead owns its server on an OS-assigned port and verifies
-its exact real adapter. The fresh suite again passed 233 tests, with one skip.
+its exact real adapter. The final hosted suite passed 237 tests, with one skip,
+and reported 82% coverage.
 
-Formal final E1 recommendation is **CONDITIONAL ACCEPT** pending owner review
-and resolution or explicit acceptance of the
-post-rotation Continue smoke limitation.
+Formal final E1 recommendation is **ACCEPT** within the validated Linux x86_64
+CPU, text-only API, Open WebUI and Continue scope.
 
 Date: 2026-12-10
 Reviewed HEAD: `a394ede6ffc53e3989ecdb2a0c33cce35de84eb`

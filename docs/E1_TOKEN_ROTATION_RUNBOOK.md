@@ -6,9 +6,10 @@ The authorized local rotation completed successfully. The replacement token is
 stored in the protected configured token path, the previous token is rejected,
 and the 512 MiB reserve is unchanged. The existing Open WebUI configuration was
 updated and verified; the local Continue configuration was prepared without
-embedding a credential in the repository. Post-rotation Continue execution is
-NOT_TESTED because the client executable/extension is unavailable. Published
-E1 HEAD is `42fa106`; hosted CI passed for that
+embedding a credential in the repository. The owner-confirmed post-rotation
+Continue smoke passed discovery, text chat, streaming, cancellation/recovery,
+terminal handling and independent conversations. Final pre-merge E1 HEAD is
+`c2595e5d926dab0d6061e4f71d491e066672ce5f`; hosted CI passed for that
 HEAD. Keep all instructions below portable: use `/path/to/adaptive.toml`,
 `/path/to/api.token`, `/path/to/llama-server` and `/path/to/model.gguf` rather
 than private machine paths.

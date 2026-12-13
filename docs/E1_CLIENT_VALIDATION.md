@@ -3,9 +3,11 @@
 **Current status (2026-12-13):** Open WebUI has been executed against the
 owner's existing installation and passed discovery, text generation, observed
 incremental browser output, cancellation/recovery and independent chats.
-Continue's post-rotation real client smoke remains NOT_TESTED because the
-Continue executable/VS Code extension is unavailable in this environment;
-historical owner-run evidence is preserved below.
+The owner completed and confirmed the post-rotation Continue smoke: discovery,
+ordinary text chat, incremental streaming, cancellation/recovery, terminal
+response handling and independent conversations all PASS. Agent Mode,
+autocomplete and tool calling were not enabled. Historical owner-run evidence
+and earlier NOT_TESTED observations are preserved below.
 
 Historical procedure:
 
@@ -130,12 +132,12 @@ protocol; link those results as independent evidence, not client-side proof.
 
 | Check | Expected observation | Result |
 |---|---|---|
-| Model selection/discovery | Intended registered ID; no other provider used | Continue historical: PASS; current smoke: NOT_TESTED; Open WebUI: PASS (`approved`) |
-| Basic text chat | "Reply with exactly: ok" yields a visible response | Continue historical: PASS; current smoke: NOT_TESTED; Open WebUI: PASS |
-| Streaming | Long harmless list appears incrementally, no missing text/error | Continue historical: PASS; current smoke: NOT_TESTED; Open WebUI: PASS (intermediate partial response observed) |
-| Cancellation | Stop active long generation, then send another short prompt | Continue historical: PASS; current smoke: NOT_TESTED; Open WebUI: PASS with partial-response limitation |
-| Error handling | Wrong token rejected; restore correct token and recover | API/token rotation: PASS; Continue config prepared, client smoke NOT_TESTED |
-| Session isolation | Two new chats use different synthetic markers; no mixed responses | Continue historical: PASS; current client smoke NOT_TESTED; Open WebUI: PASS for independent conversations; cache reuse NOT_APPLICABLE because disabled |
+| Model selection/discovery | Intended registered ID; no other provider used | Continue owner-confirmed: PASS; Open WebUI: PASS (`approved`) |
+| Basic text chat | "Reply with exactly: ok" yields a visible response | Continue owner-confirmed: PASS; Open WebUI: PASS |
+| Streaming | Long harmless list appears incrementally, no missing text/error | Continue owner-confirmed: PASS; Open WebUI: PASS (intermediate partial response observed) |
+| Cancellation | Stop active long generation, then send another short prompt | Continue owner-confirmed: PASS; Open WebUI: PASS with partial-response limitation |
+| Error handling | Wrong token rejected; restore correct token and recover | API/token rotation: PASS; Continue owner-confirmed recovery: PASS |
+| Session isolation | Two new chats use different synthetic markers; no mixed responses | Continue owner-confirmed: PASS; Open WebUI: PASS for independent conversations; cache reuse NOT_APPLICABLE because disabled |
 | Shutdown | Stop the client, stop Adaptive with Ctrl+C, no owned runtime remains | Backend/runtime evidence: PASS |
 
 Use only benign synthetic prompts. Record client version, E1 commit, model and

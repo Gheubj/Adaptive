@@ -2,18 +2,19 @@
 
 ## Current evidence reconciliation — 2026-12-13
 
-Decision: **CONDITIONAL ACCEPT — ready for owner review; do not merge yet**.
+Decision: **ACCEPTED / CLOSED by owner review**.
 Historical entries below are preserved; this section qualifies their evidence
 scope.
 
-Published E1 HEAD: `42fa106`. PR #14 is open as
-a single draft targeting `main`; no merge or release has occurred. The branch
+Final E1 HEAD before merge: `c2595e5d926dab0d6061e4f71d491e066672ce5f`.
+PR #14 targets `main`; merge is authorized by the owner and no release has
+occurred. The branch
 was published with a normal push and preserves the safety branch and Phase 8/
 Phase 9 branches.
 
 Fresh Python 3.12 validation on the reconciled implementation:
 
-- Full pytest: **233 passed, 1 skipped**, 7.20 seconds.
+- Full pytest: **237 passed, 1 skipped**; hosted coverage: **82%**.
 - Ruff lint and formatting: PASS (214 files).
 - Wheel and sdist: PASS, including wheel built from sdist.
 - New clean environment installed the wheel with dependencies: PASS.
@@ -58,10 +59,12 @@ Post-rotation client validation (2026-12-13):
 - Existing Continue configuration had no Adaptive endpoint. A second
   `Adaptive Local E1` OpenAI-compatible model was added without changing the
   existing Ollama or unrelated provider entries; its replacement token is
-  referenced through an owner-only local secret file. No Continue executable or
-  VS Code extension was available in this environment, so the post-rotation
-  real Continue smoke remains **NOT_TESTED**. Historical owner-run Continue
-  text-chat/stream/cancel-recovery evidence remains preserved and is not erased.
+  referenced through an owner-only local secret file. The owner completed the
+  post-rotation Continue smoke: discovery, ordinary text generation,
+  incremental streaming, cancellation followed by recovery, terminal response
+  handling and independent conversations all **PASS**. Agent Mode, autocomplete
+  and tool calling were not enabled or validated. Earlier NOT_TESTED observations
+  remain historical.
 - The API accepted `tools=[]` and `tools=null` with HTTP 200 and rejected a
   populated function definition with HTTP 400. This is neutral-field
   compatibility, not function-calling support.
@@ -87,15 +90,15 @@ CI 48293647974 at remote E1 failed Ruff formatting on Python 3.11 and 3.12;
 E1 API run 48293647863 succeeded. Current local lint/format checks pass, but
 there is no hosted CI PASS for unpublished local changes.
 
-Hosted CI for the prior published HEAD passed: CI run `49099832186`, E1 API run
-`49099832183`, and real CPU run `49099828427`. Follow-up `42fa106` passed
-contract/API and Python 3.11/3.12 checks and real CPU run `49102545266`. The
-malformed-role fix passed the local focused test (4 malformed role types) and
-full regression suite. Remaining release
-blockers are owner review, real post-rotation Continue smoke (or explicit
-owner acceptance of its unavailable-client limitation), and PR approval.
+Hosted CI for final pre-merge HEAD passed: Python/API checks
+`49103564571`, contract checks `49103564553`, and real CPU validation
+`49103564551`. The malformed-role fix passed independent review and the full
+regression suite. Validated scope is Linux x86_64 CPU inference, the text-only
+OpenAI-compatible API, Open WebUI and Continue. Function calling, Agent Mode,
+autocomplete, GPU/accelerator claims, other platforms and concurrent
+prompt-cache reuse are outside this acceptance.
 
-**Status: E1 implementation and hosted validation passed; final owner review pending.**
+**Status: E1 formally closed — ACCEPTED within the limited validated scope.**
 
 The repair checkpoint preserves the nine preceding E1 commits. It adds synchronous
 stream admission, registered-only model resolution, bounded connections, explicit SSE

@@ -84,3 +84,17 @@ admission and Large Model Mode. However, mmap increased observed RSS/PSS on
 the tested runner while shifting pages from anonymous to file-backed memory.
 The experimental memory-saving hypothesis is therefore a research NO-GO; no
 automatic memory profile is enabled. See `docs/reports/PHASE_11_REPORT.md`.
+
+## E1 ecosystem integration closure — 2026-12-13
+
+E1 is formally **ACCEPTED / CLOSED** at pre-merge HEAD
+`c2595e5d926dab0d6061e4f71d491e066672ce5f`, with owner-confirmed Continue
+validation and PR #14 authorized for merge. Hosted CI recorded 237 passed, 1
+skipped, 82% coverage, successful lint/formatting/packaging, API checks and
+real Linux x86_64 CPU validation. The accepted client scope is the text-only
+OpenAI-compatible local API, the existing Open WebUI installation and Continue.
+
+The E1 safety boundary remains unchanged: 512 MiB reserve, loopback-only API,
+strict rejection of non-empty tool definitions, no function calling, no Agent
+Mode/autocomplete validation, and no prompt-cache reuse (`cache_prompt=False`).
+Phase 8, Phase 9, Quick Setup and Phase 12 remain outside this closure.
