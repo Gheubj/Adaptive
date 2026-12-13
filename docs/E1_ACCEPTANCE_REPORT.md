@@ -2,10 +2,12 @@
 
 ## Current evidence reconciliation — 2026-12-13
 
-Decision: **NO-GO for final E1 acceptance**. Historical entries below are
-preserved; this section qualifies their evidence scope.
+Decision: **CONDITIONAL ACCEPT pending owner review and normal GitHub delivery**.
+Historical entries below are preserved; this section qualifies their evidence
+scope.
 
-Verified implementation: `a394edef6ffc53e3989ecdb2a0c33cce35de84eb`.
+Reconciled implementation: `0dc19dd` (merge commit `c7c0c26` preserves remote
+E1 history and local audited work).
 Remote E1 remains `252d2bb008e5d8c89d3418988f685a247df93286`; main remains
 `435fd0a33b476a9e9cf909b6a2adb2c74e209286` after fetch. The local E1 work
 is squashed onto main, not a descendant of remote E1: their merge base is
@@ -13,10 +15,10 @@ main. Four unpublished commits and all three existing documentation changes
 were preserved. A future ordinary push requires ancestry reconciliation;
 force-push is not authorized.
 
-Fresh Python 3.12 validation on the unchanged implementation:
+Fresh Python 3.12 validation on the reconciled implementation:
 
 - Full pytest: **233 passed, 1 skipped**, 7.20 seconds.
-- Ruff 0.17.7 lint and formatting: PASS (137 files).
+- Ruff lint and formatting: PASS (214 files).
 - Wheel and sdist: PASS, including wheel built from sdist.
 - New clean environment installed the wheel with dependencies: PASS.
 - Import resolved from clean site-packages; CLI help outside the repository: PASS.
@@ -45,30 +47,49 @@ RAM fluctuations are not reservation leaks. The earlier approximately 1.5 GiB
 measurement is historical: context 2048 must not be expected to reject under
 today's larger available budget. No reserve or admission threshold was changed.
 
+Post-rotation client validation (2026-12-13):
+
+- The canonical API token was rotated with a protected atomic replacement. The
+  new token authenticated `GET /v1/models` and chat requests; the previous token
+  returned 401. Token values and rollback copies were not retained.
+- The existing Open WebUI installation and database were reused. Its approved
+  model was discovered; text generation returned the expected synthetic answer;
+  an intermediate partial response was visible while `Generating...` and the
+  terminal response reached `Response complete`.
+- Browser cancellation via Stop left a partial response; a subsequent request
+  returned the expected recovery marker. A second synthetic chat had a distinct
+  conversation ID and independent response. No original chats were inspected.
+- Existing Continue configuration had no Adaptive endpoint, so Continue is
+  **NOT_CONFIGURED/NOT_TESTED** after rotation; no unrelated provider settings
+  were changed.
+- The API accepted `tools=[]` and `tools=null` with HTTP 200 and rejected a
+  populated function definition with HTTP 400. This is neutral-field
+  compatibility, not function-calling support.
+
 Corrections to earlier claims:
 
 - Prior logs show `Address already in use` for attempted API starts. This does
   not prove terminal sessions had distinct network namespaces, nor that the
   browser used the newly attempted process. Earlier namespace diagnosis and
   exact browser-process provenance remain unverified.
-- Browser generation and recovery are retained as observed historical UI
-  evidence. `Generating...` followed by completion is insufficient by itself
-  for browser incremental streaming PASS. The HTTP trace above closes the
-  backend trace gap only.
-- Two conversations for one user do not establish concurrent cache isolation.
-  The API shares a model session; the adapter defaults to `cache_prompt=False`.
-  The specification's cache-isolation gate remains unverified.
-- The temporary WebUI database copy and old development environments no longer
-  exist. The original WebUI installation remains available; no original chats
-  were read or modified in this verification.
+- Browser streaming is now evidenced by an intermediate partial response while
+  generation remained active, plus the retained HTTP SSE trace. No raw network
+  payload or credentials are included here.
+- E1 does not enable prompt-cache reuse: `LlamaCppAdapter` defaults to
+  `cache_prompt=False`, the runtime regression asserts the default payload, and
+  the API uses one serialized managed session. Therefore the concurrent
+  cache-reuse isolation scenario is **NOT_APPLICABLE** to this configuration;
+  ordinary conversation separation remains separately evidenced.
+- The original WebUI installation remains available; no original chats were
+  read or modified in this verification.
 
 CI 48293647974 at remote E1 failed Ruff formatting on Python 3.11 and 3.12;
 E1 API run 48293647863 succeeded. Current local lint/format checks pass, but
 there is no hosted CI PASS for unpublished local changes.
 
-Remaining gates: browser streaming provenance, required concurrent isolation,
-owner-authorized token cutover and post-cutover clients, current published CI,
-and final owner review. No milestone transition, push, PR or release occurred.
+Remaining gates: owner review, a hosted CI run for the reconciled unpublished
+commits, and normal push/PR authorization. No milestone transition, merge into
+main, or release occurred.
 
 **Status: EXTENDED HOSTED CPU PROTOCOL PASSED — CLIENT CHECKS AND FINAL CI PENDING.**
 

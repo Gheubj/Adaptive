@@ -121,12 +121,12 @@ protocol; link those results as independent evidence, not client-side proof.
 
 | Check | Expected observation | Result |
 |---|---|---|
-| Model selection/discovery | Intended registered ID; no other provider used | Continue: PASS; Open WebUI: discovery PASS, generation blocked |
-| Basic text chat | "Reply with exactly: ok" yields a visible response | Continue: PASS; Open WebUI: BLOCKED by unsupported `tools` request field |
-| Streaming | Long harmless list appears incrementally, no missing text/error | Continue: PASS |
-| Cancellation | Stop active long generation, then send another short prompt | Continue: PASS; manual stop shows client-side `AbortError3` |
-| Error handling | Wrong token rejected; restore correct token and recover | Continue: PASS |
-| Session isolation | Two new chats use different synthetic markers; no mixed responses | Continue: PASS; independent backend isolation evidence also PASS |
+| Model selection/discovery | Intended registered ID; no other provider used | Continue: PASS; Open WebUI: PASS (`approved`) |
+| Basic text chat | "Reply with exactly: ok" yields a visible response | Continue: PASS; Open WebUI: PASS |
+| Streaming | Long harmless list appears incrementally, no missing text/error | Continue: PASS; Open WebUI: PASS (intermediate partial response observed) |
+| Cancellation | Stop active long generation, then send another short prompt | Continue: PASS; Open WebUI: PASS with partial-response limitation |
+| Error handling | Wrong token rejected; restore correct token and recover | API/token rotation: PASS; Continue: NOT_CONFIGURED |
+| Session isolation | Two new chats use different synthetic markers; no mixed responses | Continue: PASS; Open WebUI: PASS for independent conversations; cache reuse N/A because disabled |
 | Shutdown | Stop the client, stop Adaptive with Ctrl+C, no owned runtime remains | Backend/runtime evidence: PASS |
 
 Use only benign synthetic prompts. Record client version, E1 commit, model and
