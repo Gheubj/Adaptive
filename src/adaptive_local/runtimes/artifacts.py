@@ -99,6 +99,8 @@ def download_verified_artifact(
         raise InstallationError("artifact download requires explicit user approval")
     if manifest.download_url is None:
         raise InstallationError("this artifact has no verified network download URL")
+    if manifest.provenance_status != "authenticated":
+        raise InstallationError("network runtime artifact provenance is not authenticated")
     url = str(manifest.download_url)
     parsed = urlparse(url)
     if parsed.scheme != "https" or not parsed.hostname:
@@ -107,19 +109,30 @@ def download_verified_artifact(
     if shutil.disk_usage(target.parent).free < manifest.archive_size * 2:
         raise InstallationError("insufficient free disk space for verified download")
     partial = target.with_suffix(target.suffix + ".partial")
-    partial.unlink(missing_ok=True)
+    offset = partial.stat().st_size if partial.is_file() else 0
+    if offset > manifest.archive_size:
+        partial.unlink()
+        offset = 0
     owns_client = client is None
     session = client or httpx.Client(
         timeout=httpx.Timeout(connect=10, read=120, write=30, pool=10),
         follow_redirects=False,
     )
     try:
-        with session.stream("GET", url) as response:
+        headers = {"Range": f"bytes={offset}-"} if offset else {}
+        with session.stream("GET", url, headers=headers) as response:
             if 300 <= response.status_code < 400:
                 raise InstallationError("artifact download redirect was rejected")
+            if offset:
+                content_range = response.headers.get("content-range", "")
+                if response.status_code != 206 or not content_range.startswith(f"bytes {offset}-"):
+                    raise InstallationError("partial download cannot be resumed safely")
+            elif response.status_code != 200:
+                raise InstallationError("artifact server returned an unexpected status")
             response.raise_for_status()
-            received = 0
-            with partial.open("xb") as stream:
+            received = offset
+            mode = "ab" if offset else "xb"
+            with partial.open(mode) as stream:
                 for chunk in response.iter_bytes(1024 * 1024):
                     received += len(chunk)
                     if received > manifest.archive_size:
@@ -130,9 +143,11 @@ def download_verified_artifact(
         verify_file(partial, manifest.sha256, manifest.archive_size)
         os.replace(partial, target)
         return target
+    except ArtifactIntegrityError:
+        partial.unlink(missing_ok=True)
+        raise
     except (httpx.HTTPError, OSError) as error:
         raise InstallationError(f"artifact download failed: {error}") from error
     finally:
-        partial.unlink(missing_ok=True)
         if owns_client:
             session.close()

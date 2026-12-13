@@ -31,6 +31,14 @@ from adaptive_local.errors import AdaptiveError, InsufficientResourcesError
 from adaptive_local.hardware import benchmark_hardware, inspect_hardware
 from adaptive_local.hub import ModelHubService, ModelPreferences
 from adaptive_local.models import ModelRegistry
+from adaptive_local.onboarding import (
+    ensure_token,
+    integration_report,
+    preflight,
+    render_preflight,
+    user_paths,
+    write_config,
+)
 from adaptive_local.optimization.autotune import AutoTuneController, TuneMode, TuneProfile
 from adaptive_local.optimization.autotune.cache import ProfileCache
 from adaptive_local.optimization.autotune.explanation import explain_profile
@@ -129,12 +137,22 @@ def _parser() -> argparse.ArgumentParser:
     setup.add_argument("--memory-budget-gib", type=float)
     setup.add_argument("--disk-budget-gib", type=float)
     setup.add_argument("--destination", type=Path, default=Path("data/models"))
+    setup.add_argument("--home", type=Path, help="owner-owned Adaptive storage root")
+    setup.add_argument("--runtime-archive", type=Path, help="reviewed runtime archive to install")
+    setup.add_argument("--preflight-only", action="store_true")
     setup.add_argument("--model-id")
     setup.add_argument("--download", action="store_true")
     setup.add_argument("--yes", action="store_true")
     setup.add_argument("--non-interactive", action="store_true")
     setup.add_argument("--skip-download", action="store_true")
     setup.add_argument("--json", action="store_true", dest="as_json")
+    integrate = commands.add_parser("integrate", help="prepare private client integration guidance")
+    integrate_sub = integrate.add_subparsers(dest="integration_client", required=True)
+    for client in ("continue", "open-webui"):
+        child = integrate_sub.add_parser(client)
+        child.add_argument("--home", type=Path, help="owner-owned Adaptive storage root")
+        child.add_argument("--endpoint", default="http://127.0.0.1:8080/v1")
+        child.add_argument("--json", action="store_true", dest="as_json")
     run = commands.add_parser("run", help="run one local model through a verified engine")
     run.add_argument("model", help="registered model ID or path to a .gguf file")
     run.add_argument("--prompt", required=True)
@@ -264,11 +282,9 @@ def _parser() -> argparse.ArgumentParser:
     serve = commands.add_parser("serve", help="serve the opt-in loopback OpenAI-compatible API")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8080)
-    serve.add_argument("--token-file", type=Path, default=Path(".adaptive/api.token"))
+    serve.add_argument("--token-file", type=Path)
     serve.add_argument("--runtime", type=Path)
-    serve.add_argument(
-        "--runtime-cache", type=Path, default=Path(".adaptive/cache/runtimes/llamacpp")
-    )
+    serve.add_argument("--runtime-cache", type=Path)
     serve.add_argument("--threads", type=int)
     serve.add_argument("--context-length", type=int)
     serve.add_argument("--origin", help="optional exact browser Origin allowed by CORS")
@@ -642,7 +658,33 @@ def _hub_command(args: argparse.Namespace, config) -> int:
             int(args.disk_budget_gib * 1024**3) if getattr(args, "disk_budget_gib", None) else None
         ),
     )
-    models = hub.search(getattr(args, "query", None), limit=20)
+    if args.command == "setup" and args.preflight_only:
+        paths = user_paths(args.home)
+        paths["root"].mkdir(parents=True, exist_ok=True)
+        runtime_path = config.runtime_path
+        if not runtime_path.is_absolute() and not runtime_path.exists():
+            runtime_path = (
+                paths["runtime_cache"]
+                / "installed"
+                / "llamacpp-a300a9c-linux-x86_64-cpu-local"
+                / "bin"
+                / "llama-server"
+            )
+        facts = preflight(paths["root"], runtime=runtime_path)
+        payload = facts.as_dict()
+        print(json.dumps(payload, indent=2) if args.as_json else render_preflight(facts))
+        return (
+            0
+            if facts.supported
+            and facts.available_ram_bytes > 512 * 1024**2
+            and facts.port_available
+            else 1
+        )
+    models = (
+        ()
+        if args.command == "setup" and args.skip_download
+        else hub.search(getattr(args, "query", None), limit=20)
+    )
     recommendations = hub.recommend(models, preferences)
     if args.command == "recommend":
         for item in recommendations:
@@ -663,6 +705,51 @@ def _hub_command(args: argparse.Namespace, config) -> int:
             )
         return 0
     if args.command == "setup":
+        paths = user_paths(args.home)
+        paths["root"].mkdir(parents=True, exist_ok=True)
+        # Setup is the one command allowed to create the stable per-user layout.  An
+        # explicit destination remains supported for existing scripted workflows.
+        setup_destination = (
+            args.destination if args.destination != Path("data/models") else paths["models"]
+        )
+        runtime_path = config.runtime_path
+        if not runtime_path.is_absolute() and not runtime_path.exists():
+            runtime_path = (
+                paths["runtime_cache"]
+                / "installed"
+                / "llamacpp-a300a9c-linux-x86_64-cpu-local"
+                / "bin"
+                / "llama-server"
+            )
+        if args.runtime_archive:
+            if not args.yes:
+                raise ValueError("runtime installation requires --yes after reviewing the archive")
+            artifacts = {item.artifact_id: item for item in _catalog()}
+            if len(artifacts) != 1:
+                raise ValueError("Quick Setup requires exactly one approved CPU runtime artifact")
+            artifact = next(iter(artifacts.values()))
+            installer = RuntimeInstaller(RuntimeCache(paths["runtime_cache"]))
+            installed = installer.install_local_archive(
+                installer.plan(artifact),
+                args.runtime_archive,
+                approved=True,
+            )
+            runtime_path = installed.installation_path / artifact.executable_path
+        facts = preflight(paths["root"], runtime=runtime_path)
+        if args.preflight_only:
+            payload = facts.as_dict()
+            print(json.dumps(payload, indent=2) if args.as_json else render_preflight(facts))
+            return (
+                0
+                if facts.supported
+                and facts.available_ram_bytes > 512 * 1024**2
+                and facts.port_available
+                else 1
+            )
+        if not facts.supported:
+            raise ValueError("Quick Setup supports Linux x86_64 CPU only")
+        if args.as_json and not args.non_interactive:
+            args.non_interactive = True
         interactive = sys.stdin.isatty() and not args.as_json and not args.non_interactive
         if interactive:
             profile = inspect_hardware(Path("."), config.runtime_path)
@@ -709,8 +796,8 @@ def _hub_command(args: argparse.Namespace, config) -> int:
             item = hub.pull(
                 selected.model,
                 selected.artifact,
-                destination=args.destination,
-                registry=_registry(config.registry_path),
+                destination=setup_destination,
+                registry=_registry(paths["registry"]),
                 model_id=args.model_id or selected.artifact.name.rsplit(".", 1)[0],
                 approved=True,
             )
@@ -718,9 +805,17 @@ def _hub_command(args: argparse.Namespace, config) -> int:
                 f"Downloaded and registered {item.model_id}. "
                 "Run `adaptive doctor` before first inference."
             )
+            write_config(
+                paths["config"],
+                registry=paths["registry"],
+                runtime=runtime_path,
+                context_length=args.context_length,
+            )
+            ensure_token(paths["token"])
             return 0
         payload = {
-            "hardware_detected": False,
+            "hardware_detected": True,
+            "preflight": facts.as_dict(),
             "recommendations": [
                 {
                     "category": item.category,
@@ -734,6 +829,14 @@ def _hub_command(args: argparse.Namespace, config) -> int:
         }
         if args.skip_download:
             payload["next_step"] = "import your own GGUF with adaptive models import PATH"
+            write_config(
+                paths["config"],
+                registry=paths["registry"],
+                runtime=runtime_path,
+                context_length=args.context_length,
+            )
+            ensure_token(paths["token"])
+            payload["config"] = str(paths["config"])
         elif args.download:
             if not args.yes:
                 raise ValueError("noninteractive setup download requires --yes")
@@ -743,15 +846,50 @@ def _hub_command(args: argparse.Namespace, config) -> int:
             item = hub.pull(
                 chosen.model,
                 chosen.artifact,
-                destination=args.destination,
-                registry=_registry(config.registry_path),
+                destination=setup_destination,
+                registry=_registry(paths["registry"]),
                 model_id=getattr(args, "model_id", None) or chosen.artifact.name.rsplit(".", 1)[0],
                 approved=True,
             )
-            payload.update({"downloaded": True, "model_id": item.model_id})
+            write_config(
+                paths["config"],
+                registry=paths["registry"],
+                runtime=runtime_path,
+                context_length=args.context_length,
+            )
+            ensure_token(paths["token"])
+            payload.update(
+                {"downloaded": True, "model_id": item.model_id, "config": str(paths["config"])}
+            )
+        elif not args.skip_download:
+            write_config(
+                paths["config"],
+                registry=paths["registry"],
+                runtime=runtime_path,
+                context_length=args.context_length,
+            )
+            ensure_token(paths["token"])
+            payload["config"] = str(paths["config"])
         print(json.dumps(payload, indent=2) if args.as_json else payload["next_step"])
         return 0
     raise ValueError(f"unsupported model hub command: {args.command}")
+
+
+def _integration_command(args: argparse.Namespace) -> int:
+    home = args.home or user_paths()["root"]
+    payload = integration_report(args.integration_client, root=home, endpoint=args.endpoint)
+    print(
+        json.dumps(payload, indent=2)
+        if args.as_json
+        else (
+            f"{args.integration_client}: {payload['endpoint']}\n"
+            f"Token file: {payload['token_file']}\n"
+            "Capabilities: text chat and streaming; tools/function calling disabled\n"
+            f"Proxy exclusions: {', '.join(payload['proxy_exclusions'])}\n"
+            f"{payload['instructions']}"
+        )
+    )
+    return 0
 
 
 def _profile_application_allowed(args: argparse.Namespace, config_source: Path | None) -> bool:
@@ -1071,10 +1209,13 @@ def _explain(args: argparse.Namespace, config) -> int:
 def _serve(args: argparse.Namespace, config) -> int:
     if args.host not in {"127.0.0.1", "localhost", "::1"}:
         raise ValueError("adaptive serve is loopback-only; LAN binding requires a security review")
-    runtime_path = RuntimeManager(args.runtime_cache).resolve(args.runtime or config.runtime_path)
+    paths = user_paths()
+    runtime_cache = args.runtime_cache or paths["runtime_cache"]
+    token_file = args.token_file or paths["token"]
+    runtime_path = RuntimeManager(runtime_cache).resolve(args.runtime or config.runtime_path)
     threads = args.threads or config.threads
     context_length = args.context_length or config.context_length
-    token = load_or_create_token(args.token_file)
+    token = load_or_create_token(token_file)
     registry = _registry(config.registry_path)
     import psutil
 
@@ -1095,7 +1236,7 @@ def _serve(args: argparse.Namespace, config) -> int:
         context_length=context_length,
     )
     print(f"adaptive: local API listening on http://{args.host}:{args.port}", file=sys.stderr)
-    print(f"adaptive: bearer token stored in {args.token_file}", file=sys.stderr)
+    print(f"adaptive: bearer token stored in {token_file}", file=sys.stderr)
     serve_api(service, args.host, args.port, allowed_origin=args.origin)
     return 0
 
@@ -1206,6 +1347,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command in {"models", "search", "recommend", "pull", "setup"}:
         return _hub_command(args, config)
+    if args.command == "integrate":
+        return _integration_command(args)
     if args.command == "run":
         return _run(args, config, loaded.source)
     if args.command == "benchmark":

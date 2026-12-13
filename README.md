@@ -81,6 +81,21 @@ For the optional Optuna TPE search strategy, install `python -m pip install -e '
 Adaptive expects a user-provided llama.cpp runtime and a user-provided GGUF model. It never
 downloads a model automatically. The optional Model Hub flow is explicit:
 
+For the owner-approved Linux x86_64 Quick Setup milestone, the guided path uses stable
+owner-owned storage and does not require editing TOML by hand:
+
+```bash
+adaptive setup --preflight-only
+adaptive setup                 # review the pinned recommendation and consent before download
+adaptive integrate continue
+adaptive integrate open-webui
+```
+
+The current branch can generate the configuration and token without a model using
+`adaptive setup --skip-download --non-interactive`. Runtime distribution remains gated on an
+authenticated provenance record; the checked-in E1 runtime catalog is local-only and is not a
+public download. Quick Setup currently supports Linux x86_64 CPU only.
+
 ```bash
 adaptive doctor
 adaptive hardware inspect

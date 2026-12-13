@@ -111,6 +111,8 @@ class RuntimeArtifactManifest(StrictModel):
     upstream_commit: str = Field(pattern=r"^[0-9a-f]{40}$")
     source_url: HttpUrl
     download_url: HttpUrl | None = None
+    provenance_status: Literal["authenticated", "local_only", "unverified"] = "unverified"
+    provenance_reference: str | None = None
     artifact_origin: Literal["upstream_release", "locally_built_from_pinned_source"]
     platform: str
     architecture: str
@@ -134,6 +136,8 @@ class RuntimeArtifactManifest(StrictModel):
         path = Path(self.executable_path)
         if path.is_absolute() or ".." in path.parts:
             raise ValueError("executable_path must remain inside the artifact")
+        if self.download_url is not None and self.provenance_status != "authenticated":
+            raise ValueError("network runtime artifacts require authenticated provenance")
         return self
 
 

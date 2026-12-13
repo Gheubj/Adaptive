@@ -98,3 +98,20 @@ The E1 safety boundary remains unchanged: 512 MiB reserve, loopback-only API,
 strict rejection of non-empty tool definitions, no function calling, no Agent
 Mode/autocomplete validation, and no prompt-cache reuse (`cache_prompt=False`).
 Phase 8, Phase 9, Quick Setup and Phase 12 remain outside this closure.
+
+## Adaptive Quick Setup implementation — in progress
+
+Started from merged E1 `92b2506` on branch `codex/adaptive-quick-setup` after explicit
+owner authorization. The current increment adds stable `~/.adaptive` storage, Linux
+x86_64 preflight diagnostics, atomic config generation, mode-600 token creation,
+private Continue/Open WebUI guidance, resumable verified runtime downloads and an
+authenticated-provenance gate for network runtime artifacts. The producer-side
+runtime workflow emits deterministic candidate archives but deliberately leaves
+external signing pending; the checked-in E1 runtime remains local-only.
+
+Focused and full regression checks pass: `247 passed, 1 skipped`; Ruff lint and
+formatting pass; wheel/sdist build and clean wheel installation pass. A real clean
+installation with a distributable authenticated runtime/model has not yet been
+claimed because no approved public runtime artifact exists. The branch must not be
+merged or released until that evidence and the remaining first-inference workflow
+are independently reviewed.

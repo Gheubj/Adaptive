@@ -240,7 +240,11 @@ def test_integrity_lock_discovery_and_missing_rollback(tmp_path: Path) -> None:
 def test_secure_download_requires_approval_and_rejects_partial(tmp_path: Path) -> None:
     _archive_path, artifact = _archive(tmp_path)
     artifact = artifact.model_copy(
-        update={"download_url": "https://downloads.example.invalid/runtime.tar.gz"}
+        update={
+            "download_url": "https://downloads.example.invalid/runtime.tar.gz",
+            "provenance_status": "authenticated",
+            "provenance_reference": "test-signature",
+        }
     )
     target = tmp_path / "download" / "runtime.tar.gz"
     with pytest.raises(InstallationError, match="approval"):
@@ -257,7 +261,11 @@ def test_secure_download_requires_approval_and_rejects_partial(tmp_path: Path) -
 def test_secure_download_rejects_redirect(tmp_path: Path) -> None:
     _archive_path, artifact = _archive(tmp_path)
     artifact = artifact.model_copy(
-        update={"download_url": "https://downloads.example.invalid/runtime.tar.gz"}
+        update={
+            "download_url": "https://downloads.example.invalid/runtime.tar.gz",
+            "provenance_status": "authenticated",
+            "provenance_reference": "test-signature",
+        }
     )
     transport = httpx.MockTransport(
         lambda _request: httpx.Response(302, headers={"location": "https://other.invalid/x"})
@@ -267,3 +275,46 @@ def test_secure_download_rejects_redirect(tmp_path: Path) -> None:
             download_verified_artifact(
                 artifact, tmp_path / "downloads" / "runtime.tar.gz", approved=True, client=client
             )
+
+
+def test_network_runtime_requires_authenticated_provenance(tmp_path: Path) -> None:
+    _archive_path, artifact = _archive(tmp_path)
+    with pytest.raises(ValueError, match="authenticated provenance"):
+        RuntimeArtifactManifest.model_validate(
+            {
+                **artifact.model_dump(mode="json"),
+                "download_url": "https://downloads.example.invalid/runtime.tar.gz",
+            }
+        )
+
+
+def test_secure_download_resumes_only_with_matching_range(tmp_path: Path) -> None:
+    archive, artifact = _archive(tmp_path)
+    target = tmp_path / "downloads" / "runtime.tar.gz"
+    target.parent.mkdir()
+    original = archive.read_bytes()
+    offset = len(original) // 2
+    partial = target.with_suffix(target.suffix + ".partial")
+    partial.write_bytes(original[:offset])
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["range"] = request.headers.get("range")
+        return httpx.Response(
+            206,
+            headers={"content-range": f"bytes {offset}-{len(original) - 1}/{len(original)}"},
+            content=original[offset:],
+        )
+
+    transport = httpx.MockTransport(handler)
+    artifact = artifact.model_copy(
+        update={
+            "download_url": "https://downloads.example.invalid/x",
+            "provenance_status": "authenticated",
+            "provenance_reference": "test-signature",
+        }
+    )
+    with httpx.Client(transport=transport, follow_redirects=False) as client:
+        assert download_verified_artifact(artifact, target, approved=True, client=client) == target
+    assert seen["range"] == f"bytes={offset}-"
+    assert target.read_bytes() == original
