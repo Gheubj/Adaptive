@@ -1,7 +1,7 @@
 # E1 Local API compatibility matrix
 
 Current status (2026-12-13): published HEAD is
-`1ec11cba4b25778136759b438fe96363999f8b75`; hosted CI passed and the existing
+`42fa106`; hosted CI passed, including follow-up real CPU run `49102545266`, and the existing
 Open WebUI installation passed real post-rotation checks. Continue's private
 endpoint configuration is prepared, but a post-rotation real-client smoke is
 NOT_TESTED because the client executable/extension is unavailable. Historical

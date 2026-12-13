@@ -8,7 +8,7 @@ and the 512 MiB reserve is unchanged. The existing Open WebUI configuration was
 updated and verified; the local Continue configuration was prepared without
 embedding a credential in the repository. Post-rotation Continue execution is
 NOT_TESTED because the client executable/extension is unavailable. Published
-E1 HEAD is `1ec11cba4b25778136759b438fe96363999f8b75`; hosted CI passed for that
+E1 HEAD is `42fa106`; hosted CI passed for that
 HEAD. Keep all instructions below portable: use `/path/to/adaptive.toml`,
 `/path/to/api.token`, `/path/to/llama-server` and `/path/to/model.gguf` rather
 than private machine paths.

@@ -6,7 +6,7 @@ Decision: **CONDITIONAL ACCEPT — ready for owner review; do not merge yet**.
 Historical entries below are preserved; this section qualifies their evidence
 scope.
 
-Published E1 HEAD: `1ec11cba4b25778136759b438fe96363999f8b75`. PR #14 is open as
+Published E1 HEAD: `42fa106`. PR #14 is open as
 a single draft targeting `main`; no merge or release has occurred. The branch
 was published with a normal push and preserves the safety branch and Phase 8/
 Phase 9 branches.
@@ -87,10 +87,11 @@ CI 48293647974 at remote E1 failed Ruff formatting on Python 3.11 and 3.12;
 E1 API run 48293647863 succeeded. Current local lint/format checks pass, but
 there is no hosted CI PASS for unpublished local changes.
 
-Hosted CI for published HEAD passed: CI run `49099832186`, E1 API run
-`49099832183`, and real CPU run `49099828427`. The focused malformed-role
-robustness fix passed the local focused test (4 malformed role types) and full
-regression suite; its follow-up publication and CI are pending. Remaining release
+Hosted CI for the prior published HEAD passed: CI run `49099832186`, E1 API run
+`49099832183`, and real CPU run `49099828427`. Follow-up `42fa106` passed
+contract/API and Python 3.11/3.12 checks and real CPU run `49102545266`. The
+malformed-role fix passed the local focused test (4 malformed role types) and
+full regression suite. Remaining release
 blockers are owner review, real post-rotation Continue smoke (or explicit
 owner acceptance of its unavailable-client limitation), and PR approval.
 

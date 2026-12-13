@@ -3,7 +3,7 @@
 ## Evidence correction, 2026-12-13
 
 Current delivery status: published HEAD is
-`1ec11cba4b25778136759b438fe96363999f8b75`; PR #14 is open as a draft and all
+`42fa106`; PR #14 is open as a draft and all
 required hosted workflows passed for that HEAD. Token rotation succeeded: the
 replacement token authenticated, the previous token was rejected, and the
 existing Open WebUI installation recovered. The local Continue endpoint is
@@ -29,8 +29,8 @@ failed with address-in-use, so browser process provenance was ambiguous.
 The December 13 test instead owns its server on an OS-assigned port and verifies
 its exact real adapter. The fresh suite again passed 233 tests, with one skip.
 
-Formal final E1 recommendation is **CONDITIONAL ACCEPT** pending owner review,
-the focused follow-up CI, and resolution or explicit acceptance of the
+Formal final E1 recommendation is **CONDITIONAL ACCEPT** pending owner review
+and resolution or explicit acceptance of the
 post-rotation Continue smoke limitation.
 
 Date: 2026-12-10
