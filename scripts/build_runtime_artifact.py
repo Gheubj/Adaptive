@@ -59,18 +59,32 @@ def main() -> int:
         target = root / "llama-server"
         shutil.copyfile(args.binary, target)
         target.chmod(0o755)
+        for library in sorted(args.binary.parent.glob("lib*.so*")):
+            if library.is_file():
+                shutil.copyfile(library, root / library.name)
+                (root / library.name).chmod(0o755)
+        license_source = args.source / "LICENSE"
+        if license_source.is_file():
+            licenses = Path(temporary) / "licenses"
+            licenses.mkdir()
+            shutil.copyfile(license_source, licenses / "llama.cpp-LICENSE")
         with tarfile.open(args.output, "w:gz") as archive:
-            info = tarfile.TarInfo("bin")
-            info.type = tarfile.DIRTYPE
-            info.mode = 0o755
-            info.mtime = 0
-            archive.addfile(info)
-            info = tarfile.TarInfo("bin/llama-server")
-            info.size = target.stat().st_size
-            info.mode = 0o755
-            info.mtime = 0
-            with target.open("rb") as stream:
-                archive.addfile(info, stream)
+            for directory in (Path(temporary) / "bin", Path(temporary) / "licenses"):
+                if not directory.exists():
+                    continue
+                for item in sorted(directory.rglob("*")):
+                    name = item.relative_to(Path(temporary)).as_posix()
+                    info = tarfile.TarInfo(name)
+                    info.mtime = 0
+                    if item.is_dir():
+                        info.type = tarfile.DIRTYPE
+                        info.mode = 0o755
+                        archive.addfile(info)
+                    else:
+                        info.size = item.stat().st_size
+                        info.mode = 0o755 if item.parent.name == "bin" else 0o644
+                        with item.open("rb") as stream:
+                            archive.addfile(info, stream)
 
     provenance = {
         "schema_version": "1",

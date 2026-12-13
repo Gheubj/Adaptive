@@ -32,6 +32,19 @@ def test_config_is_atomic_and_token_is_owner_only(tmp_path: Path) -> None:
     assert token == load_or_create_token(paths["token"])
 
 
+def test_config_update_preserves_owner_runtime_and_policy(tmp_path: Path) -> None:
+    config = tmp_path / "adaptive.toml"
+    config.write_text(
+        '[adaptive]\nthreads = 3\nruntime_path = "/owner/runtime"\n'
+        "[adaptive.resource_policy]\nsafety_reserve_bytes = 536870912\n"
+    )
+    write_config(config, registry=tmp_path / "registry.json", runtime=tmp_path / "new-runtime")
+    text = config.read_text()
+    assert 'runtime_path = "/owner/runtime"' in text
+    assert "threads = 3" in text
+    assert "safety_reserve_bytes = 536870912" in text
+
+
 def test_integration_guidance_contains_no_secret(tmp_path: Path) -> None:
     report = integration_report("continue", root=tmp_path / ".adaptive")
     encoded = json.dumps(report)

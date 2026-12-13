@@ -32,7 +32,8 @@ jobs:
       - name: Build documented CPU runtime
         run: |
           cmake -S "$RUNNER_TEMP/llama.cpp" -B "$RUNNER_TEMP/llama.cpp/build" \
-            -DGGML_NATIVE=ON -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_NATIVE=OFF -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_RPATH='$ORIGIN' \
             -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
           cmake --build "$RUNNER_TEMP/llama.cpp/build" --config Release --target llama-server -j 2
           test -x "$RUNNER_TEMP/llama.cpp/build/bin/llama-server"

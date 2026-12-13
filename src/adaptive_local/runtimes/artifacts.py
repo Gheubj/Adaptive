@@ -7,6 +7,7 @@ import shutil
 import stat
 import tarfile
 import zipfile
+from importlib.resources import files
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -37,6 +38,27 @@ def verify_file(path: Path, expected_sha256: str, expected_size: int | None = No
 def load_catalog(path: Path) -> tuple[RuntimeArtifactManifest, ...]:
     body = json.loads(path.read_text())
     return tuple(RuntimeArtifactManifest.model_validate(item) for item in body["artifacts"])
+
+
+def verify_trusted_provenance(manifest: RuntimeArtifactManifest) -> None:
+    """Require an exact match to the packaged, independently reviewed trust anchor."""
+    if manifest.provenance_status != "authenticated":
+        raise InstallationError("network runtime artifact provenance is not authenticated")
+    trust_path = Path(str(files("adaptive_local.runtimes").joinpath("trust.json")))
+    records = json.loads(trust_path.read_text()).get("artifacts", [])
+    for record in records:
+        if (
+            record.get("artifact_id") == manifest.artifact_id
+            and record.get("archive_sha256") == manifest.sha256
+            and record.get("source_commit") == manifest.upstream_commit
+            and record.get("repository") == "Gheubj/Adaptive"
+            and record.get("workflow") == ".github/workflows/quick-setup-runtime.yml"
+            and str(manifest.provenance_reference or "").startswith(
+                "github://Gheubj/Adaptive/actions/runs/"
+            )
+        ):
+            return
+    raise InstallationError("runtime provenance is not present in the packaged trusted catalog")
 
 
 def _target(root: Path, name: str) -> Path:

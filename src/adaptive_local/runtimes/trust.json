@@ -1,0 +1,13 @@
+{
+  "schema_version": "1",
+  "artifacts": [
+    {
+      "artifact_id": "llamacpp-a300a9c33462f23d9d61e951650d249486f2b0f6-linux-x86_64-cpu-ci-49118823064",
+      "archive_sha256": "5626fe2fd9a628863182ee314d45a99c4496120d51d3834309aa80849da82db3",
+      "source_commit": "a300a9c33462f23d9d61e951650d249486f2b0f6",
+      "repository": "Gheubj/Adaptive",
+      "workflow": ".github/workflows/quick-setup-runtime.yml",
+      "attestation_run": "49118823064"
+    }
+  ]
+}

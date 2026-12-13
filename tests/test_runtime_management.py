@@ -15,6 +15,7 @@ from adaptive_local.runtimes.artifacts import (
     load_catalog,
     safe_extract,
     verify_file,
+    verify_trusted_provenance,
 )
 from adaptive_local.runtimes.cache import RuntimeCache
 from adaptive_local.runtimes.compatibility import artifact_compatibility
@@ -78,6 +79,29 @@ def test_catalog_and_compatibility() -> None:
     compatible, reasons = artifact_compatibility(catalog[0])
     assert compatible
     assert reasons
+
+
+def test_trusted_runtime_provenance_binds_digest_identity_and_workflow() -> None:
+    catalog = load_catalog(Path("src/adaptive_local/runtimes/catalog.json"))[0]
+    trusted = catalog.model_copy(
+        update={
+            "artifact_id": (
+                "llamacpp-a300a9c33462f23d9d61e951650d249486f2b0f6-"
+                "linux-x86_64-cpu-ci-49118823064"
+            ),
+            "sha256": "5626fe2fd9a628863182ee314d45a99c4496120d51d3834309aa80849da82db3",
+            "download_url": "https://example.invalid/runtime.tar.gz",
+            "provenance_status": "authenticated",
+            "provenance_reference": "github://Gheubj/Adaptive/actions/runs/49118823064",
+        }
+    )
+    verify_trusted_provenance(trusted)
+    with pytest.raises(InstallationError, match="trusted catalog"):
+        verify_trusted_provenance(trusted.model_copy(update={"sha256": "0" * 64}))
+    with pytest.raises(InstallationError, match="trusted catalog"):
+        verify_trusted_provenance(
+            trusted.model_copy(update={"provenance_reference": "github://attacker/actions/runs/1"})
+        )
 
 
 def test_lifecycle_rejects_invalid_transition() -> None:

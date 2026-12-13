@@ -13,6 +13,7 @@ from adaptive_local.runtimes.artifacts import (
     safe_extract,
     sha256_file,
     verify_file,
+    verify_trusted_provenance,
 )
 from adaptive_local.runtimes.cache import RuntimeCache
 from adaptive_local.runtimes.compatibility import artifact_compatibility
@@ -116,6 +117,7 @@ class RuntimeInstaller:
             self.cache.unlock(descriptor)
 
     def download(self, plan: InstallationPlan, *, approved: bool) -> Path:
+        verify_trusted_provenance(plan.artifact)
         suffix = ".tar.gz" if plan.artifact.archive_format == "tar.gz" else ".zip"
         destination = self.cache.artifacts / f"{plan.artifact.artifact_id}{suffix}"
         self.cache.prepare()

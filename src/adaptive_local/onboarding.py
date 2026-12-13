@@ -9,14 +9,27 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 import shutil
 import socket
 import tempfile
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
 from adaptive_local.api import load_or_create_token
+from adaptive_local.resources.schemas import ResourcePolicy
+from adaptive_local.resources.session import ManagedRuntimeSession, RequestState, SessionRequest
+from adaptive_local.runtimes.schemas import RuntimeConfig
+
+TERMINAL_STATES = {
+    RequestState.COMPLETED,
+    RequestState.FAILED,
+    RequestState.CANCELLED,
+    RequestState.REJECTED,
+    RequestState.TIMED_OUT,
+}
 
 RESERVE_BYTES = 512 * 1024**2
 
@@ -98,18 +111,31 @@ def preflight(root: Path, *, runtime: Path, port: int = 8080) -> Preflight:
 
 
 def write_config(path: Path, *, registry: Path, runtime: Path, context_length: int = 2048) -> None:
-    """Atomically create/update only the generated Adaptive configuration."""
+    """Atomically update generated keys while preserving owner configuration."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    content = (
-        "[adaptive]\n"
-        f"registry_path = {json.dumps(str(registry))}\n"
-        f"runtime_path = {json.dumps(str(runtime))}\n"
-        "timeout_seconds = 120.0\n"
-        "load_timeout_seconds = 60.0\n"
-        "threads = 6\n"
-        f"context_length = {context_length}\n"
-        'log_level = "INFO"\n'
-    )
+    content = path.read_text() if path.exists() else "[adaptive]\n"
+    if "[adaptive]" not in content:
+        content = "[adaptive]\n" + content
+    section_start = content.index("[adaptive]")
+    next_section = re.search(r"^\[.+\]\s*$", content[section_start + 10 :], re.MULTILINE)
+    section_end = section_start + 10 + next_section.start() if next_section else len(content)
+    section = content[section_start:section_end]
+    updates = {
+        "registry_path": json.dumps(str(registry)),
+        "context_length": str(context_length),
+    }
+    if not re.search(r"^runtime_path\s*=", section, re.MULTILINE):
+        updates["runtime_path"] = json.dumps(str(runtime))
+    if not re.search(r"^registry_path\s*=", section, re.MULTILINE):
+        updates["registry_path"] = json.dumps(str(registry))
+    for key, value in updates.items():
+        pattern = rf"^{re.escape(key)}\s*=.*$"
+        replacement = f"{key} = {value}"
+        if re.search(pattern, section, re.MULTILINE):
+            section = re.sub(pattern, replacement, section, count=1, flags=re.MULTILINE)
+        else:
+            section = section.rstrip() + f"\n{replacement}\n"
+    content = content[:section_start] + section + content[section_end:]
     with tempfile.NamedTemporaryFile(
         "w", dir=path.parent, prefix=f".{path.name}.", delete=False
     ) as stream:
@@ -127,7 +153,12 @@ def ensure_token(path: Path) -> str:
 
 
 def verify_local_installation(
-    *, registry_path: Path, runtime: Path, token_path: Path, context_length: int = 2048
+    *,
+    registry_path: Path,
+    runtime: Path,
+    token_path: Path,
+    context_length: int = 2048,
+    model_id: str | None = None,
 ) -> dict[str, object]:
     """Run one real CPU inference and an authenticated, loopback API smoke test."""
     import httpx
@@ -139,10 +170,15 @@ def verify_local_installation(
     from adaptive_local.runtimes.llamacpp import LlamaCppAdapter
 
     registry = ModelRegistry.load(registry_path)
-    models = tuple(item for item in registry.models() if item.path.is_file())
-    if len(models) != 1:
-        raise ValueError("verified setup requires exactly one available registered GGUF model")
-    model = models[0]
+    if model_id is not None:
+        model = registry.resolve(model_id)
+        if not model.path.is_file():
+            raise ValueError(f"selected model is unavailable: {model_id}")
+    else:
+        models = tuple(item for item in registry.models() if item.path.is_file())
+        if len(models) != 1:
+            raise ValueError("setup verification requires a selected model ID")
+        model = models[0]
     available = psutil.virtual_memory().available
     if model.path.stat().st_size + RESERVE_BYTES > available:
         raise RuntimeError("setup verification would cross the 512 MiB memory reserve")
@@ -153,19 +189,63 @@ def verify_local_installation(
         )
 
     adapter = factory(model)
+    policy = ResourcePolicy(enabled=True, safety_reserve_bytes=RESERVE_BYTES)
+    runtime_config = RuntimeConfig(
+        model_id=model.model_id,
+        model_path=model.path,
+        cpu_threads=6,
+        context_size=context_length,
+        startup_timeout=60.0,
+        request_timeout=60.0,
+    )
     try:
-        adapter.load(model)
-        result = adapter.generate(
+        estimate = adapter.estimate_memory(runtime_config)
+        if estimate.maximum_bytes is None:
+            raise RuntimeError("runtime memory estimate is unknown; setup verification is deferred")
+        session = ManagedRuntimeSession(
+            adapter,
+            model,
+            policy,
+            available_bytes=available,
+            runtime_config=runtime_config,
+            recover_after_request_failure=True,
+        )
+        session.start(lazy=True)
+        request = SessionRequest(
+            "setup-first-inference",
             GenerationRequest(
                 prompt="Reply with exactly: adaptive-ready",
                 max_tokens=8,
                 temperature=0.0,
                 seed=3407,
                 timeout_seconds=60.0,
-            )
+            ),
+            estimate.maximum_bytes,
         )
+        submitted = session.submit(request)
+        if submitted not in {RequestState.ADMITTED, RequestState.DEFERRED}:
+            raise RuntimeError(request.error or f"setup admission failed: {submitted.value}")
+        deadline = time.monotonic() + 90.0
+        while time.monotonic() < deadline:
+            current = session.status(request.request_id)
+            if current and current.state in TERMINAL_STATES:
+                break
+            time.sleep(0.01)
+        current = session.status(request.request_id)
+        if current is None or current.state != RequestState.COMPLETED or not current.result:
+            raise RuntimeError(current.error if current else "managed first inference timed out")
+        result = current.result
+        if (
+            not result.text.strip()
+            or result.generated_tokens is not None
+            and result.generated_tokens < 1
+        ):
+            raise RuntimeError("managed first inference returned no generated output")
     finally:
-        adapter.shutdown()
+        if "session" in locals():
+            session.shutdown()
+        else:
+            adapter.shutdown()
 
     token = ensure_token(token_path)
     service = LocalApiService(

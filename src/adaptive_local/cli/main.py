@@ -144,6 +144,11 @@ def _parser() -> argparse.ArgumentParser:
     setup.add_argument("--model-id")
     setup.add_argument("--model-path", type=Path, help="owner-supplied GGUF to register")
     setup.add_argument(
+        "--prepare-only",
+        action="store_true",
+        help="install and configure without first-inference/API verification",
+    )
+    setup.add_argument(
         "--verify",
         action="store_true",
         help="run one real inference and an authenticated loopback API smoke test",
@@ -742,6 +747,16 @@ def _hub_command(args: argparse.Namespace, config) -> int:
                 approved=True,
             )
             runtime_path = installed.installation_path / artifact.executable_path
+        if not runtime_path.is_file() and args.download and args.yes:
+            artifacts = {item.artifact_id: item for item in _catalog()}
+            if len(artifacts) != 1:
+                raise ValueError("Quick Setup requires exactly one approved CPU runtime artifact")
+            artifact = next(iter(artifacts.values()))
+            installer = RuntimeInstaller(RuntimeCache(paths["runtime_cache"]))
+            plan = installer.plan(artifact)
+            archive = installer.download(plan, approved=True)
+            installed = installer.install_local_archive(plan, archive, approved=True)
+            runtime_path = installed.installation_path / artifact.executable_path
         facts = preflight(paths["root"], runtime=runtime_path)
         if args.preflight_only:
             payload = facts.as_dict()
@@ -759,6 +774,27 @@ def _hub_command(args: argparse.Namespace, config) -> int:
             args.non_interactive = True
         interactive = sys.stdin.isatty() and not args.as_json and not args.non_interactive
         if interactive:
+            if not runtime_path.is_file():
+                consent = (
+                    input("Install the reviewed Adaptive CPU runtime now? [yes/no]: ")
+                    .strip()
+                    .lower()
+                )
+                if consent != "yes":
+                    print("Setup paused; runtime was not installed.")
+                    return 0
+                artifacts = {item.artifact_id: item for item in _catalog()}
+                if len(artifacts) != 1:
+                    raise ValueError(
+                        "Quick Setup requires exactly one approved CPU runtime artifact"
+                    )
+                artifact = next(iter(artifacts.values()))
+                installer = RuntimeInstaller(RuntimeCache(paths["runtime_cache"]))
+                plan = installer.plan(artifact)
+                archive = installer.download(plan, approved=True)
+                installed = installer.install_local_archive(plan, archive, approved=True)
+                runtime_path = installed.installation_path / artifact.executable_path
+                facts = preflight(paths["root"], runtime=runtime_path)
             profile = inspect_hardware(Path("."), config.runtime_path)
             print(
                 f"Detected available RAM: {profile.available_ram_bytes / 1024**3:.2f} GiB. "
@@ -819,6 +855,17 @@ def _hub_command(args: argparse.Namespace, config) -> int:
                 context_length=args.context_length,
             )
             ensure_token(paths["token"])
+            if not args.prepare_only:
+                payload = {
+                    "model_id": item.model_id,
+                    "verification": verify_local_installation(
+                        registry_path=paths["registry"],
+                        runtime=runtime_path,
+                        token_path=paths["token"],
+                        context_length=args.context_length,
+                        model_id=item.model_id,
+                    ),
+                }
             return 0
         payload = {
             "hardware_detected": True,
@@ -853,6 +900,7 @@ def _hub_command(args: argparse.Namespace, config) -> int:
                     runtime=runtime_path,
                     token_path=paths["token"],
                     context_length=args.context_length,
+                    model_id=payload.get("model_id"),
                 )
         elif args.download:
             if not args.yes:
@@ -878,6 +926,14 @@ def _hub_command(args: argparse.Namespace, config) -> int:
             payload.update(
                 {"downloaded": True, "model_id": item.model_id, "config": str(paths["config"])}
             )
+            if not args.prepare_only:
+                payload["verification"] = verify_local_installation(
+                    registry_path=paths["registry"],
+                    runtime=runtime_path,
+                    token_path=paths["token"],
+                    context_length=args.context_length,
+                    model_id=item.model_id,
+                )
         elif not args.skip_download:
             write_config(
                 paths["config"],
