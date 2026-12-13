@@ -86,8 +86,7 @@ def test_trusted_runtime_provenance_binds_digest_identity_and_workflow() -> None
     trusted = catalog.model_copy(
         update={
             "artifact_id": (
-                "llamacpp-a300a9c33462f23d9d61e951650d249486f2b0f6-"
-                "linux-x86_64-cpu-ci-49118823064"
+                "llamacpp-a300a9c33462f23d9d61e951650d249486f2b0f6-linux-x86_64-cpu-ci-49118823064"
             ),
             "sha256": "5626fe2fd9a628863182ee314d45a99c4496120d51d3834309aa80849da82db3",
             "download_url": "https://example.invalid/runtime.tar.gz",
