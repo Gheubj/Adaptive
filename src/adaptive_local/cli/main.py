@@ -37,6 +37,7 @@ from adaptive_local.onboarding import (
     preflight,
     render_preflight,
     user_paths,
+    verify_local_installation,
     write_config,
 )
 from adaptive_local.optimization.autotune import AutoTuneController, TuneMode, TuneProfile
@@ -141,6 +142,12 @@ def _parser() -> argparse.ArgumentParser:
     setup.add_argument("--runtime-archive", type=Path, help="reviewed runtime archive to install")
     setup.add_argument("--preflight-only", action="store_true")
     setup.add_argument("--model-id")
+    setup.add_argument("--model-path", type=Path, help="owner-supplied GGUF to register")
+    setup.add_argument(
+        "--verify",
+        action="store_true",
+        help="run one real inference and an authenticated loopback API smoke test",
+    )
     setup.add_argument("--download", action="store_true")
     setup.add_argument("--yes", action="store_true")
     setup.add_argument("--non-interactive", action="store_true")
@@ -837,6 +844,16 @@ def _hub_command(args: argparse.Namespace, config) -> int:
             )
             ensure_token(paths["token"])
             payload["config"] = str(paths["config"])
+            if args.model_path:
+                item = hub.import_gguf(args.model_path, _registry(paths["registry"]), args.model_id)
+                payload["model_id"] = item.model_id
+            if args.verify:
+                payload["verification"] = verify_local_installation(
+                    registry_path=paths["registry"],
+                    runtime=runtime_path,
+                    token_path=paths["token"],
+                    context_length=args.context_length,
+                )
         elif args.download:
             if not args.yes:
                 raise ValueError("noninteractive setup download requires --yes")

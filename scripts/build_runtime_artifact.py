@@ -31,6 +31,12 @@ def main() -> int:
     parser.add_argument("--binary", type=Path, required=True, help="built llama-server")
     parser.add_argument("--artifact-id", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--provenance-status",
+        choices=("pending_external_signature", "authenticated"),
+        default="pending_external_signature",
+    )
+    parser.add_argument("--provenance-reference")
     args = parser.parse_args()
 
     actual_commit = subprocess.check_output(
@@ -72,10 +78,17 @@ def main() -> int:
         "source_commit": args.commit,
         "binary_sha256": sha256(args.binary),
         "archive_sha256": sha256(args.output),
-        "authentication_status": "pending_external_signature",
+        "authentication_status": args.provenance_status,
+        "provenance_reference": args.provenance_reference,
         "signature": None,
-        "note": "An unsigned checksum is integrity evidence, not authenticity evidence.",
+        "note": (
+            "Authenticated by the immutable CI run and its build attestation."
+            if args.provenance_status == "authenticated"
+            else "An unsigned checksum is integrity evidence, not authenticity evidence."
+        ),
     }
+    if args.provenance_status == "authenticated" and not args.provenance_reference:
+        raise SystemExit("authenticated provenance requires --provenance-reference")
     args.output.with_suffix(args.output.suffix + ".provenance.json").write_text(
         json.dumps(provenance, indent=2, sort_keys=True) + "\n"
     )

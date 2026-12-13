@@ -12,6 +12,7 @@ import platform
 import shutil
 import socket
 import tempfile
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -123,6 +124,87 @@ def write_config(path: Path, *, registry: Path, runtime: Path, context_length: i
 def ensure_token(path: Path) -> str:
     """Create/read the owner-only API token without returning it in diagnostics."""
     return load_or_create_token(path)
+
+
+def verify_local_installation(
+    *, registry_path: Path, runtime: Path, token_path: Path, context_length: int = 2048
+) -> dict[str, object]:
+    """Run one real CPU inference and an authenticated, loopback API smoke test."""
+    import httpx
+    import psutil
+
+    from adaptive_local.api import BoundedHTTPServer, LocalApiService, make_handler
+    from adaptive_local.models import ModelRegistry
+    from adaptive_local.runtimes.base import GenerationRequest
+    from adaptive_local.runtimes.llamacpp import LlamaCppAdapter
+
+    registry = ModelRegistry.load(registry_path)
+    models = tuple(item for item in registry.models() if item.path.is_file())
+    if len(models) != 1:
+        raise ValueError("verified setup requires exactly one available registered GGUF model")
+    model = models[0]
+    available = psutil.virtual_memory().available
+    if model.path.stat().st_size + RESERVE_BYTES > available:
+        raise RuntimeError("setup verification would cross the 512 MiB memory reserve")
+
+    def factory(item):
+        return LlamaCppAdapter(
+            runtime, threads=6, context_length=context_length, load_timeout_seconds=60.0
+        )
+
+    adapter = factory(model)
+    try:
+        adapter.load(model)
+        result = adapter.generate(
+            GenerationRequest(
+                prompt="Reply with exactly: adaptive-ready",
+                max_tokens=8,
+                temperature=0.0,
+                seed=3407,
+                timeout_seconds=60.0,
+            )
+        )
+    finally:
+        adapter.shutdown()
+
+    token = ensure_token(token_path)
+    service = LocalApiService(
+        registry, factory, token=token, available_bytes=available, context_length=context_length
+    )
+    server = BoundedHTTPServer(("127.0.0.1", 8080), make_handler(service))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with httpx.Client(
+            base_url="http://127.0.0.1:8080/v1", trust_env=False, timeout=90.0
+        ) as client:
+            models_response = client.get("/models", headers={"Authorization": f"Bearer {token}"})
+            models_response.raise_for_status()
+            completion = client.post(
+                "/chat/completions",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "model": model.model_id,
+                    "messages": [{"role": "user", "content": "Reply with exactly: api-ready"}],
+                    "max_tokens": 8,
+                    "temperature": 0.0,
+                },
+            )
+            completion.raise_for_status()
+    finally:
+        server.shutdown()
+        server.server_close()
+        service.close()
+        thread.join(timeout=5)
+    return {
+        "model_id": model.model_id,
+        "first_inference": bool(result.text.strip()),
+        "first_inference_text": result.text.strip()[:120],
+        "api_authenticated": models_response.status_code == 200,
+        "api_generation": completion.status_code == 200,
+        "loopback": "127.0.0.1",
+        "reserve_bytes": RESERVE_BYTES,
+    }
 
 
 def integration_report(
