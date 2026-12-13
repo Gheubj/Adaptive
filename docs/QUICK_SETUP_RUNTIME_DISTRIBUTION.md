@@ -36,8 +36,22 @@ the exact extracted binary in a separate consumer environment. No runtime is con
 redistribution terms, signing-key ownership, retention and rollback policy are
 approved by the owner.
 
-The current checked-in catalog remains `local_only` and has no download URL.
-Automatic runtime installation is implemented for an authenticated network catalog
-entry, but the ordinary-user path remains blocked until the owner authorizes a
-stable public artifact URL and adds its immutable trust-anchor record. The hosted
-candidate is validation evidence, not a public release.
+The catalog preserves the original `local_only` record and now also contains the
+owner-authorized authenticated prerelease entry. Automatic runtime installation
+uses the exact trusted network entry; the explicit local archive path remains
+supported.
+
+The owner-authorized runtime-only prerelease is now available at
+`https://github.com/Gheubj/Adaptive/releases/tag/runtime-llama.cpp-a300a9c-linux-x86_64-cpu-20261213`.
+Its verified archive SHA-256 is
+`bbc5aaca2135c2bf30bb52099b8843c47cf34b0b04045d75b3cdf4c9aab394a3`; the exact attested
+workflow run is `49158601171`. The catalog contains this immutable prerelease entry while
+preserving the explicit local archive path.
+
+Clean consumer evidence: an isolated wheel installation with network dependencies and empty
+Adaptive state downloaded the public runtime and the pinned Qwen GGUF from
+`Qwen/Qwen2.5-0.5B-Instruct-GGUF@9217f5db79a29953eb74d5343926648285ec7e67`, then passed managed
+first inference, authenticated model discovery and API generation with the 512 MiB reserve.
+The exact model measured `491400032` bytes and SHA-256
+`74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db`. Repeating setup completed
+without changing runtime/model timestamps or sizes.

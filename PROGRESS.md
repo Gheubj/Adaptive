@@ -114,7 +114,19 @@ formatting pass; wheel/sdist build and clean wheel installation pass. The hosted
 portable-runtime workflow passed on commit `3afa41e` (run
 `49148027895`), including `GGML_NATIVE=OFF`, bundled shared libraries, license
 notice and GitHub build attestation. A real clean installation with a
-distributable authenticated runtime/model has not yet been claimed because the
-checked-in catalog still has no approved public download URL. Managed first
-inference and authenticated loopback API verification passed locally with the
+distributable authenticated runtime/model was subsequently completed through
+the owner-authorized prerelease. Managed first inference and authenticated loopback API verification passed locally with the
 512 MiB reserve.
+
+Quick Setup distribution evidence is now complete for the approved Linux x86_64 CPU scope. The
+runtime-only prerelease is
+`https://github.com/Gheubj/Adaptive/releases/tag/runtime-llama.cpp-a300a9c-linux-x86_64-cpu-20261213`.
+The verified archive SHA-256 is
+`bbc5aaca2135c2bf30bb52099b8843c47cf34b0b04045d75b3cdf4c9aab394a3` and the executable SHA-256
+is `9d72ac6d631654d1d6f4c04994d58b03376867d0070720bf0a9f490ff69f020b`. A clean consumer run
+installed the wheel and declared dependencies, downloaded that runtime through the public release
+redirect and downloaded the pinned Qwen artifact (`491400032` bytes,
+`74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db`) from revision
+`9217f5db79a29953eb74d5343926648285ec7e67`; setup took `135s`, managed first inference and
+authenticated API generation passed, and the repeated setup took `4s` without changing artifact
+timestamps or sizes. Token mode was `0600`; no model weights are included in the release.
