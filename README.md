@@ -91,6 +91,7 @@ adaptive runtime select /path/to/model.gguf --engine auto --json
 adaptive runtime install --artifact llamacpp-a300a9c-linux-x86_64-cpu-local
 adaptive run /path/to/model.gguf --prompt "Reply with exactly: ok" --max-tokens 8
 adaptive run /path/to/model.gguf --prompt "Explain recursion briefly." --stream
+adaptive serve --port 8080  # optional loopback OpenAI-compatible API
 adaptive search "GGUF" --limit 10
 adaptive recommend "GGUF" --task "general chat"
 # Review repository, license, revision, filename, and size first; then:
@@ -104,6 +105,11 @@ protection without changing unrelated processes:
 ```bash
 adaptive run /path/to/model.gguf --prompt "Reply with exactly: ok" --resource-management
 ```
+
+`adaptive serve` is also explicitly opt-in. It binds to `127.0.0.1`, creates an owner-only bearer
+token at `.adaptive/api.token`, and exposes only the documented `/v1/models` and
+`/v1/chat/completions` subset. Configure OpenAI-compatible clients with the printed token; the
+service does not download models or expose LAN access.
 
 An additional experimental affinity path requires both explicit flags and a verified Adaptive-owned
 llama.cpp child; it is not enabled by default and has no validated performance claim:

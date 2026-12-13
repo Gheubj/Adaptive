@@ -1,0 +1,2 @@
+# Optional runner-only E1 client validation dependency.
+openai==1.76.0

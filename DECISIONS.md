@@ -185,3 +185,18 @@ CPU runner, mmap moved memory to file-backed pages while increasing RSS/PSS;
 the estimator correctly rejects unknown KV dimensions rather than guessing.
 No automatic memory profile or unsupported cache/offload mechanism is enabled.
 See `docs/decisions/ADR-0027-phase11-memory-research-closure.md`.
+
+## ADR-0028: close E1 with a bounded client-compatibility scope
+
+Decision: E1 is accepted only for Linux x86_64 CPU inference through the
+text-only OpenAI-compatible local API, Open WebUI and Continue. The owner
+confirmed Continue discovery, text generation, incremental streaming,
+cancellation/recovery, terminal handling and independent conversations after
+token rotation. Open WebUI and API evidence is recorded separately, and
+historical evidence is retained rather than rewritten.
+
+Prompt-cache reuse remains disabled in the validated E1 path
+(`cache_prompt=False`); no concurrent cache-reuse isolation claim is made.
+Function calling, Agent Mode, autocomplete, GPU/accelerator optimization,
+other platforms and package/release publication are not part of E1. Phase 8,
+Phase 9, Quick Setup and Phase 12 require separate authorization.
