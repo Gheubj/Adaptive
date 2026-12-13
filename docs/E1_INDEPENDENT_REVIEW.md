@@ -21,8 +21,8 @@ its exact real adapter. The fresh suite again passed 233 tests, with one skip.
 Formal final E1 recommendation remains **NO-GO** until all required evidence,
 authorized rotation, published CI and owner review are complete.
 
-Date: 2026-12-10  
-Reviewed HEAD: `a394ede6ffc53e3989ecdb2a0c33cce35de84eb`  
+Date: 2026-12-10
+Reviewed HEAD: `a394ede6ffc53e3989ecdb2a0c33cce35de84eb`
 Branch: `codex/adaptive-ecosystem-e1`
 
 ## Methodology
