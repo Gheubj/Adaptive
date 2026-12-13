@@ -318,7 +318,6 @@ four startup/freshness cases pass under the same delay. The unchanged local
 full suite reported 210 passed and eight failures; this checkpoint reports 213
 passed and six failures (the remaining failing IDs match the unchanged baseline).
 Ruff and packaging were not available locally. No production code was changed.
-
 ## Final integration acceptance attempt (2026-12-10)
 
 The previous browser failure was caused by separate terminal execution

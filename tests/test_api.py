@@ -339,6 +339,7 @@ def test_unsupported_fields_report_names_not_values(tmp_path):
         assert error.value.status == 400
         assert error.value.message == "unsupported fields: 'reasoning', 'top_p'"
         assert "private-value" not in error.value.message
+        assert not api._sessions
     finally:
         api.close()
 
