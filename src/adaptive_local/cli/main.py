@@ -32,6 +32,7 @@ from adaptive_local.hardware import benchmark_hardware, inspect_hardware
 from adaptive_local.hub import ModelHubService, ModelPreferences
 from adaptive_local.models import ModelRegistry
 from adaptive_local.onboarding import (
+    SetupTransaction,
     ensure_token,
     integration_report,
     preflight,
@@ -775,6 +776,22 @@ def _hub_command(args: argparse.Namespace, config) -> int:
                 raise ValueError("reviewed GGUF artifact is not compatible with this host")
         paths = user_paths(args.home)
         paths["root"].mkdir(parents=True, exist_ok=True)
+        transaction = SetupTransaction(paths)
+
+        def verify_setup(**kwargs):
+            try:
+                return verify_local_installation(**kwargs)
+            except Exception:
+                transaction.rollback()
+                raise
+
+        def commit_setup() -> None:
+            try:
+                transaction.commit()
+            except Exception:
+                transaction.rollback()
+                raise
+
         # Setup is the one command allowed to create the stable per-user layout.  An
         # explicit destination remains supported for existing scripted workflows.
         setup_destination = (
@@ -811,6 +828,7 @@ def _hub_command(args: argparse.Namespace, config) -> int:
         if args.preflight_only:
             payload = facts.as_dict()
             print(json.dumps(payload, indent=2) if args.as_json else render_preflight(facts))
+            transaction.rollback()
             return (
                 0
                 if facts.supported
@@ -819,6 +837,7 @@ def _hub_command(args: argparse.Namespace, config) -> int:
                 else 1
             )
         if not facts.supported:
+            transaction.rollback()
             raise ValueError("Quick Setup supports Linux x86_64 CPU only")
         if args.as_json and not args.non_interactive:
             args.non_interactive = True
@@ -885,7 +904,7 @@ def _hub_command(args: argparse.Namespace, config) -> int:
                 selected.model,
                 selected.artifact,
                 destination=setup_destination,
-                registry=_registry(paths["registry"]),
+                registry=_registry(transaction.registry),
                 model_id=args.model_id or selected.artifact.name.rsplit(".", 1)[0],
                 approved=True,
             )
@@ -894,23 +913,26 @@ def _hub_command(args: argparse.Namespace, config) -> int:
                 "Run `adaptive doctor` before first inference."
             )
             write_config(
-                paths["config"],
-                registry=paths["registry"],
+                transaction.config,
+                registry=transaction.registry,
                 runtime=runtime_path,
                 context_length=args.context_length,
             )
-            ensure_token(paths["token"])
+            ensure_token(transaction.token)
             if not args.prepare_only:
                 payload = {
                     "model_id": item.model_id,
-                    "verification": verify_local_installation(
-                        registry_path=paths["registry"],
+                    "verification": verify_setup(
+                        registry_path=transaction.registry,
                         runtime=runtime_path,
-                        token_path=paths["token"],
+                        token_path=transaction.token,
                         context_length=args.context_length,
                         model_id=item.model_id,
+                        threads=config.threads,
+                        resource_policy=config.resource_policy,
                     ),
                 }
+            commit_setup()
             return 0
         payload = {
             "hardware_detected": True,
@@ -929,24 +951,29 @@ def _hub_command(args: argparse.Namespace, config) -> int:
         if args.skip_download:
             payload["next_step"] = "import your own GGUF with adaptive models import PATH"
             write_config(
-                paths["config"],
-                registry=paths["registry"],
+                transaction.config,
+                registry=transaction.registry,
                 runtime=runtime_path,
                 context_length=args.context_length,
             )
-            ensure_token(paths["token"])
+            ensure_token(transaction.token)
             payload["config"] = str(paths["config"])
             if args.model_path:
-                item = hub.import_gguf(args.model_path, _registry(paths["registry"]), args.model_id)
+                item = hub.import_gguf(
+                    args.model_path, _registry(transaction.registry), args.model_id
+                )
                 payload["model_id"] = item.model_id
             if args.verify:
-                payload["verification"] = verify_local_installation(
-                    registry_path=paths["registry"],
+                payload["verification"] = verify_setup(
+                    registry_path=transaction.registry,
                     runtime=runtime_path,
-                    token_path=paths["token"],
+                    token_path=transaction.token,
                     context_length=args.context_length,
                     model_id=payload.get("model_id"),
+                    threads=config.threads,
+                    resource_policy=config.resource_policy,
                 )
+            commit_setup()
         elif args.download:
             if not args.yes:
                 raise ValueError("noninteractive setup download requires --yes")
@@ -957,37 +984,41 @@ def _hub_command(args: argparse.Namespace, config) -> int:
                 chosen.model,
                 chosen.artifact,
                 destination=setup_destination,
-                registry=_registry(paths["registry"]),
+                registry=_registry(transaction.registry),
                 model_id=getattr(args, "model_id", None) or chosen.artifact.name.rsplit(".", 1)[0],
                 approved=True,
             )
             write_config(
-                paths["config"],
-                registry=paths["registry"],
+                transaction.config,
+                registry=transaction.registry,
                 runtime=runtime_path,
                 context_length=args.context_length,
             )
-            ensure_token(paths["token"])
+            ensure_token(transaction.token)
             payload.update(
                 {"downloaded": True, "model_id": item.model_id, "config": str(paths["config"])}
             )
             if not args.prepare_only:
-                payload["verification"] = verify_local_installation(
-                    registry_path=paths["registry"],
+                payload["verification"] = verify_setup(
+                    registry_path=transaction.registry,
                     runtime=runtime_path,
-                    token_path=paths["token"],
+                    token_path=transaction.token,
                     context_length=args.context_length,
                     model_id=item.model_id,
+                    threads=config.threads,
+                    resource_policy=config.resource_policy,
                 )
+            commit_setup()
         elif not args.skip_download:
             write_config(
-                paths["config"],
-                registry=paths["registry"],
+                transaction.config,
+                registry=transaction.registry,
                 runtime=runtime_path,
                 context_length=args.context_length,
             )
-            ensure_token(paths["token"])
+            ensure_token(transaction.token)
             payload["config"] = str(paths["config"])
+            commit_setup()
         print(json.dumps(payload, indent=2) if args.as_json else payload["next_step"])
         return 0
     raise ValueError(f"unsupported model hub command: {args.command}")

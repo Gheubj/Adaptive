@@ -15,6 +15,7 @@ import socket
 import tempfile
 import threading
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -152,6 +153,56 @@ def ensure_token(path: Path) -> str:
     return load_or_create_token(path)
 
 
+class SetupTransaction:
+    """Stage setup state and publish it only after verification succeeds."""
+
+    def __init__(self, paths: dict[str, Path]):
+        self.paths = paths
+        self.directory = paths["root"] / f".setup-staging-{uuid.uuid4().hex}"
+        self.directory.mkdir(parents=True, exist_ok=False)
+        self.config = self.directory / "adaptive.toml"
+        self.registry = self.directory / "local_model_registry.json"
+        self.token = self.directory / "api.token"
+        self._snapshots: dict[Path, bytes | None] = {}
+        for key in ("config", "registry", "token"):
+            target = paths[key]
+            self._snapshots[target] = target.read_bytes() if target.is_file() else None
+        cache_metadata = paths["runtime_cache"] / "metadata"
+        for name in ("active.json", "previous.json"):
+            target = cache_metadata / name
+            self._snapshots[target] = target.read_bytes() if target.is_file() else None
+        for source, target in ((paths["config"], self.config), (paths["registry"], self.registry)):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if source.is_file():
+                shutil.copy2(source, target)
+        if not self.registry.is_file():
+            self.registry.write_text('{"models": []}\n')
+        if paths["token"].is_file():
+            shutil.copy2(paths["token"], self.token)
+
+    def rollback(self) -> None:
+        for target, content in self._snapshots.items():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if content is None:
+                target.unlink(missing_ok=True)
+            else:
+                temporary = target.with_suffix(target.suffix + ".rollback")
+                temporary.write_bytes(content)
+                os.replace(temporary, target)
+        shutil.rmtree(self.directory, ignore_errors=True)
+
+    def commit(self) -> None:
+        targets = ((self.config, self.paths["config"]), (self.registry, self.paths["registry"]))
+        if self.token.is_file():
+            targets += ((self.token, self.paths["token"]),)
+        for source, target in targets:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(source, target)
+            if target.name == "api.token":
+                target.chmod(0o600)
+        shutil.rmtree(self.directory, ignore_errors=True)
+
+
 def verify_local_installation(
     *,
     registry_path: Path,
@@ -159,6 +210,8 @@ def verify_local_installation(
     token_path: Path,
     context_length: int = 2048,
     model_id: str | None = None,
+    threads: int = 6,
+    resource_policy: ResourcePolicy | None = None,
 ) -> dict[str, object]:
     """Run one real CPU inference and an authenticated, loopback API smoke test."""
     import httpx
@@ -185,15 +238,17 @@ def verify_local_installation(
 
     def factory(item):
         return LlamaCppAdapter(
-            runtime, threads=6, context_length=context_length, load_timeout_seconds=60.0
+            runtime, threads=threads, context_length=context_length, load_timeout_seconds=60.0
         )
 
     adapter = factory(model)
-    policy = ResourcePolicy(enabled=True, safety_reserve_bytes=RESERVE_BYTES)
+    policy = resource_policy or ResourcePolicy(enabled=True, safety_reserve_bytes=RESERVE_BYTES)
+    if policy.safety_reserve_bytes < RESERVE_BYTES:
+        raise RuntimeError("setup verification requires the 512 MiB safety reserve")
     runtime_config = RuntimeConfig(
         model_id=model.model_id,
         model_path=model.path,
-        cpu_threads=6,
+        cpu_threads=threads,
         context_size=context_length,
         startup_timeout=60.0,
         request_timeout=60.0,

@@ -1,8 +1,8 @@
 # Quick Setup runtime distribution
 
 Quick Setup must install a runtime without compiling on the user's machine. The
-checked-in E1 catalog is deliberately a local-build record: it has no download URL
-and therefore cannot be presented as a distributable runtime.
+catalog preserves the local-build record and the owner-authorized authenticated prerelease;
+the accepted public artifact is runtime-only and is not a PyPI package or Adaptive release.
 
 The producer workflow is `.github/workflows/quick-setup-runtime.yml`, using
 `scripts/build_runtime_artifact.py`. A controlled Linux x86_64 builder must:
@@ -55,3 +55,9 @@ first inference, authenticated model discovery and API generation with the 512 M
 The exact model measured `491400032` bytes and SHA-256
 `74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db`. Repeating setup completed
 without changing runtime/model timestamps or sizes.
+
+Final setup safety: configuration, registry, token and runtime activation are staged until the
+selected runtime produces non-empty first-inference output and the authenticated loopback API
+produces non-empty generated content. Failed verification restores the previous working state.
+The final regression suite recorded `251 passed, 1 skipped`; clean consumer setup took 135 seconds
+initially and 4 seconds on repeat with no redundant artifact downloads.

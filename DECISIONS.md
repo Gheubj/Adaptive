@@ -218,3 +218,12 @@ catalog still has no download URL and cannot be advertised as a public artifact;
 publication, immutable trust-anchor registration for the published URL, and the
 empty-environment clean-download experiment remain owner-authorized follow-up
 work.
+
+## ADR-0030: Quick Setup commits only after verified first inference
+
+Decision: Quick Setup stages the generated configuration, model registry and newly created token;
+it publishes them only after real managed CPU inference and authenticated loopback API generation
+return non-empty content. Existing configuration, registry, token and runtime activation metadata
+are restored on verification failure. Existing thread count and resource policy are reused, with
+the 512 MiB safety reserve enforced. This is a bounded transactional safety fix, not a new
+configuration framework.

@@ -91,10 +91,11 @@ adaptive integrate continue
 adaptive integrate open-webui
 ```
 
-The current branch can generate the configuration and token without a model using
+The current Quick Setup prerelease can generate the configuration and token without a model using
 `adaptive setup --skip-download --non-interactive`. Runtime distribution remains gated on an
-authenticated provenance record; the checked-in E1 runtime catalog is local-only and is not a
-public download. Quick Setup currently supports Linux x86_64 CPU only.
+authenticated provenance record and uses the owner-authorized Linux x86_64 CPU prerelease recorded
+in `docs/QUICK_SETUP_RUNTIME_DISTRIBUTION.md`. Quick Setup currently supports Linux x86_64 CPU
+only; it does not claim Windows, macOS, GPU, Agent Mode or function-calling support.
 
 ```bash
 adaptive doctor

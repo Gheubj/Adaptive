@@ -99,7 +99,7 @@ strict rejection of non-empty tool definitions, no function calling, no Agent
 Mode/autocomplete validation, and no prompt-cache reuse (`cache_prompt=False`).
 Phase 8, Phase 9, Quick Setup and Phase 12 remain outside this closure.
 
-## Adaptive Quick Setup implementation — in progress
+## Adaptive Quick Setup implementation — ACCEPTED / CLOSED
 
 Started from merged E1 `92b2506` on branch `codex/adaptive-quick-setup` after explicit
 owner authorization. The current increment adds stable `~/.adaptive` storage, Linux
@@ -130,3 +130,11 @@ redirect and downloaded the pinned Qwen artifact (`491400032` bytes,
 `9217f5db79a29953eb74d5343926648285ec7e67`; setup took `135s`, managed first inference and
 authenticated API generation passed, and the repeated setup took `4s` without changing artifact
 timestamps or sizes. Token mode was `0600`; no model weights are included in the release.
+
+The final safety fix stages configuration, registry and token state and restores the previous
+working state when first-inference or authenticated API verification fails. Verification uses the
+configured thread count and resource policy while enforcing the 512 MiB reserve and requiring
+non-empty generated content. The final local regression suite is `251 passed, 1 skipped`; Ruff,
+formatting, wheel/sdist build and clean-wheel installation pass. Scope remains Linux x86_64 CPU,
+text-only OpenAI-compatible API, Open WebUI and Continue. Windows, macOS, GPU, Agent Mode,
+autocomplete, function calling and PyPI publication are not supported or claimed.

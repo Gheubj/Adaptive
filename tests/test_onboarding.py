@@ -6,6 +6,7 @@ import pytest
 from adaptive_local.api import load_or_create_token
 from adaptive_local.onboarding import (
     RESERVE_BYTES,
+    SetupTransaction,
     integration_report,
     preflight,
     user_paths,
@@ -43,6 +44,34 @@ def test_config_update_preserves_owner_runtime_and_policy(tmp_path: Path) -> Non
     assert 'runtime_path = "/owner/runtime"' in text
     assert "threads = 3" in text
     assert "safety_reserve_bytes = 536870912" in text
+
+
+def test_setup_transaction_preserves_working_installation_after_verification_failure(
+    tmp_path: Path,
+) -> None:
+    paths = user_paths(tmp_path)
+    paths["root"].mkdir(parents=True)
+    paths["config"].write_text('[adaptive]\nthreads = 3\nruntime_path = "/owner/runtime"\n')
+    paths["registry"].parent.mkdir(parents=True, exist_ok=True)
+    paths["registry"].write_text('{"models": [{"model_id": "working"}]}\n')
+    paths["token"].write_text("existing-token\n")
+    metadata = paths["runtime_cache"] / "metadata"
+    metadata.mkdir(parents=True)
+    active = metadata / "active.json"
+    active.write_text('{"artifact_id": "working-runtime"}\n')
+
+    transaction = SetupTransaction(paths)
+    transaction.config.write_text("[adaptive]\nthreads = 99\n")
+    transaction.registry.write_text('{"models": [{"model_id": "bad"}]}\n')
+    transaction.token.write_text("new-token\n")
+    active.write_text('{"artifact_id": "unverified-runtime"}\n')
+    transaction.rollback()
+
+    assert paths["config"].read_text().startswith("[adaptive]\nthreads = 3")
+    assert paths["registry"].read_text() == '{"models": [{"model_id": "working"}]}\n'
+    assert paths["token"].read_text() == "existing-token\n"
+    assert active.read_text() == '{"artifact_id": "working-runtime"}\n'
+    assert not list(paths["root"].glob(".setup-staging-*"))
 
 
 def test_integration_guidance_contains_no_secret(tmp_path: Path) -> None:
