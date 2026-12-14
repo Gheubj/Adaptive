@@ -227,3 +227,17 @@ return non-empty content. Existing configuration, registry, token and runtime ac
 are restored on verification failure. Existing thread count and resource policy are reused, with
 the 512 MiB safety reserve enforced. This is a bounded transactional safety fix, not a new
 configuration framework.
+
+## ADR-0031: Phase 12 starts with a conservative CPU GGUF pilot
+
+Decision: implement the quantization toolkit as an evidence-gated control-plane
+feature. Capability discovery is fail-closed; an executable is DETECTED until a
+real artifact is loaded and measured. The first conversion path is immutable
+Qwen2.5-0.5B FP16/BF16 source to GGUF through the pinned llama.cpp tools. The
+existing Q4 artifact is comparison-only and cannot be requantized.
+
+Quality gates are frozen before measurement: perplexity degradation ≤10%, held-
+out task score degradation ≤5 percentage points, valid artifact/load/integrity
+checks, and the 512 MiB safety reserve. Failed candidates remain research-only;
+registry changes are transactional and rollback-safe. No GPU, mixed-precision,
+AWQ, GPTQ, EXL3 or function-calling support is claimed by this pilot.

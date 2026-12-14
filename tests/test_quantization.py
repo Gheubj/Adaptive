@@ -1,0 +1,60 @@
+from pathlib import Path
+
+import pytest
+
+from adaptive_local.quantization import (
+    ArtifactFormat,
+    Precision,
+    QuantizationPlanner,
+    SupportStatus,
+)
+from adaptive_local.quantization.capabilities import capability_registry
+
+
+def test_capability_registry_is_explicit_and_fail_closed() -> None:
+    entries = {item.name: item for item in capability_registry()}
+    assert entries["gguf-k-quants"].status is SupportStatus.UNKNOWN
+    assert entries["awq"].status is SupportStatus.UNKNOWN
+    assert entries["nvfp4"].status is SupportStatus.UNKNOWN
+
+
+def test_planner_rejects_unverified_format_without_side_effects(tmp_path: Path) -> None:
+    source = tmp_path / "source.gguf"
+    source.write_bytes(b"GGUF" + b"x" * 1024)
+    plan = QuantizationPlanner(available_ram_bytes=8 * 1024**3).plan(
+        source, target=Precision.K_QUANT, artifact_format=ArtifactFormat.GGUF
+    )
+    assert plan.compatible is False
+    assert "no verified conversion/runtime evidence" in " ".join(plan.reasons)
+    assert tuple(tmp_path.iterdir()) == (source,)
+
+
+def test_planner_rejects_non_gguf_pilot(tmp_path: Path) -> None:
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"source")
+    plan = QuantizationPlanner(available_ram_bytes=8 * 1024**3).plan(
+        source, target=Precision.Q8_0, artifact_format=ArtifactFormat.AWQ
+    )
+    assert plan.compatible is False
+    assert any("GGUF source" in reason for reason in plan.reasons)
+
+
+def test_planner_preserves_safety_reserve_and_disk_constraints(tmp_path: Path) -> None:
+    source = tmp_path / "source.gguf"
+    source.write_bytes(b"GGUF" + b"x" * 1024)
+    plan = QuantizationPlanner(available_ram_bytes=1024**3).plan(
+        source,
+        target=Precision.Q8_0,
+        disk_budget_bytes=1,
+        memory_budget_bytes=600 * 1024**2,
+    )
+    assert any("disk budget" in reason for reason in plan.reasons)
+    assert any("512 MiB" in reason for reason in plan.reasons)
+
+
+@pytest.mark.parametrize("target", [Precision.AWQ, Precision.GPTQ, Precision.EXL3, Precision.FP8])
+def test_non_cpu_pilot_targets_are_not_claimed(target: Precision, tmp_path: Path) -> None:
+    source = tmp_path / "source.gguf"
+    source.write_bytes(b"GGUF" + b"x" * 128)
+    plan = QuantizationPlanner(available_ram_bytes=8 * 1024**3).plan(source, target=target)
+    assert plan.compatible is False

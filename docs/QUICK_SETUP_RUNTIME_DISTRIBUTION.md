@@ -59,5 +59,5 @@ without changing runtime/model timestamps or sizes.
 Final setup safety: configuration, registry, token and runtime activation are staged until the
 selected runtime produces non-empty first-inference output and the authenticated loopback API
 produces non-empty generated content. Failed verification restores the previous working state.
-The final regression suite recorded `251 passed, 1 skipped`; clean consumer setup took 135 seconds
+The final regression suite recorded `252 passed, 1 skipped`; clean consumer setup took 135 seconds
 initially and 4 seconds on repeat with no redundant artifact downloads.

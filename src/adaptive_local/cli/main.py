@@ -44,6 +44,8 @@ from adaptive_local.onboarding import (
 from adaptive_local.optimization.autotune import AutoTuneController, TuneMode, TuneProfile
 from adaptive_local.optimization.autotune.cache import ProfileCache
 from adaptive_local.optimization.autotune.explanation import explain_profile
+from adaptive_local.quantization import Precision, QuantizationPlanner, capability_registry
+from adaptive_local.quantization.execution import execute_quantization
 from adaptive_local.resources.actions import ActionExecutor
 from adaptive_local.resources.admission import AdmissionController
 from adaptive_local.resources.capabilities import detect_control_capabilities
@@ -169,6 +171,28 @@ def _parser() -> argparse.ArgumentParser:
         child.add_argument("--home", type=Path, help="owner-owned Adaptive storage root")
         child.add_argument("--endpoint", default="http://127.0.0.1:8080/v1")
         child.add_argument("--json", action="store_true", dest="as_json")
+    quantize = commands.add_parser("quantize", help="plan and run explicit model quantization")
+    quantize_sub = quantize.add_subparsers(dest="quantize_command", required=True)
+    quantize_caps = quantize_sub.add_parser("capabilities")
+    quantize_caps.add_argument("--json", action="store_true", dest="as_json")
+    quantize_plan = quantize_sub.add_parser("plan")
+    quantize_plan.add_argument("source", type=Path)
+    quantize_plan.add_argument(
+        "--target", choices=tuple(item.value for item in Precision), required=True
+    )
+    quantize_plan.add_argument("--disk-budget-gib", type=float)
+    quantize_plan.add_argument("--memory-budget-gib", type=float)
+    quantize_plan.add_argument("--calibration", action="store_true")
+    quantize_plan.add_argument("--json", action="store_true", dest="as_json")
+    quantize_run = quantize_sub.add_parser("run")
+    quantize_run.add_argument("source", type=Path)
+    quantize_run.add_argument("output", type=Path)
+    quantize_run.add_argument("--target", choices=("q8_0", "k_quant", "i_quant"), required=True)
+    quantize_run.add_argument("--tool", type=Path, required=True)
+    quantize_run.add_argument("--source-repo")
+    quantize_run.add_argument("--source-revision")
+    quantize_run.add_argument("--yes", action="store_true")
+    quantize_run.add_argument("--json", action="store_true", dest="as_json")
     run = commands.add_parser("run", help="run one local model through a verified engine")
     run.add_argument("model", help="registered model ID or path to a .gguf file")
     run.add_argument("--prompt", required=True)
@@ -1041,6 +1065,55 @@ def _integration_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def _quantize_command(args: argparse.Namespace) -> int:
+    if args.quantize_command == "capabilities":
+        payload = [item.model_dump(mode="json") for item in capability_registry()]
+        print(
+            json.dumps(payload, indent=2)
+            if args.as_json
+            else "\n".join(
+                f"{item['name']}: {item['status']} ({item['artifact_format']})" for item in payload
+            )
+        )
+        return 0
+    if args.quantize_command == "plan":
+        import psutil
+
+        planner = QuantizationPlanner(available_ram_bytes=psutil.virtual_memory().available)
+        plan = planner.plan(
+            args.source,
+            target=Precision(args.target),
+            disk_budget_bytes=(
+                int(args.disk_budget_gib * 1024**3) if args.disk_budget_gib else None
+            ),
+            memory_budget_bytes=(
+                int(args.memory_budget_gib * 1024**3) if args.memory_budget_gib else None
+            ),
+            calibration=args.calibration,
+        )
+        print(json.dumps(plan.model_dump(mode="json"), indent=2) if args.as_json else plan)
+        return 0 if plan.compatible else 2
+    if not args.yes:
+        raise ValueError("quantization requires --yes after reviewing the plan")
+    manifest = execute_quantization(
+        args.source,
+        args.output,
+        target=Precision(args.target),
+        quantize_tool=args.tool,
+        source_repo=args.source_repo,
+        source_revision=args.source_revision,
+    )
+    manifest_path = args.output.with_suffix(args.output.suffix + ".manifest.json")
+    manifest_path.write_text(manifest.model_dump_json(indent=2) + "\n")
+    payload = {
+        "output": str(args.output),
+        "manifest": str(manifest_path),
+        "sha256": manifest.output_sha256,
+    }
+    print(json.dumps(payload, indent=2) if args.as_json else f"quantized {args.output}")
+    return 0
+
+
 def _profile_application_allowed(args: argparse.Namespace, config_source: Path | None) -> bool:
     """Return true only for an explicit, unambiguous research-profile opt-in."""
     explicit_execution_config = (
@@ -1498,6 +1571,8 @@ def main(argv: list[str] | None = None) -> int:
         return _hub_command(args, config)
     if args.command == "integrate":
         return _integration_command(args)
+    if args.command == "quantize":
+        return _quantize_command(args)
     if args.command == "run":
         return _run(args, config, loaded.source)
     if args.command == "benchmark":

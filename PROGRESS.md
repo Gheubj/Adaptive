@@ -134,7 +134,21 @@ timestamps or sizes. Token mode was `0600`; no model weights are included in the
 The final safety fix stages configuration, registry and token state and restores the previous
 working state when first-inference or authenticated API verification fails. Verification uses the
 configured thread count and resource policy while enforcing the 512 MiB reserve and requiring
-non-empty generated content. The final local regression suite is `251 passed, 1 skipped`; Ruff,
+non-empty generated content. The final local regression suite is `252 passed, 1 skipped`; Ruff,
 formatting, wheel/sdist build and clean-wheel installation pass. Scope remains Linux x86_64 CPU,
 text-only OpenAI-compatible API, Open WebUI and Continue. Windows, macOS, GPU, Agent Mode,
 autocomplete, function calling and PyPI publication are not supported or claimed.
+
+## Phase 12 Quantization Toolkit — IN PROGRESS
+
+Started from main `8a158b62f19790d7fc02ca576d70c2ff04fc91df` on the owner-authorized
+branch `codex/adaptive-phase12`. The implementation is fail-closed and reuses the
+existing model registry, runtime identity and artifact hashing. The pinned CPU pilot
+uses llama.cpp `a300a9c33462f23d9d61e951650d249486f2b0f6`; its quantize and perplexity
+utilities were built in the existing runtime build without changing the source checkout.
+
+The first immutable source is Qwen2.5-0.5B-Instruct revision
+`7ae557604adf67be50417f59c2c2f167def9a775` under Apache-2.0. Conversion evidence is
+still being collected. The new planner, staged execution, quality/Pareto analysis and
+registry rollback tests pass; no capability is marked verified before real artifact and
+runtime evidence. See `docs/PHASE_12_QUANTIZATION_PROTOCOL.md`.
