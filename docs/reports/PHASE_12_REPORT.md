@@ -174,4 +174,6 @@ experimental-only**.
 The final engineering correction requires an external current plan, checks
 actual output-filesystem space, validates source precision from GGUF
 `general.file_type`, rejects zero memory estimates and negative decode rates,
-and closes and cleans temporary files on all failure paths.
+and closes and cleans temporary files on all failure paths. The final local
+regression suite is **270 passed, 1 skipped**, with 80% coverage; Ruff,
+formatting, wheel/sdist and clean-wheel installation also pass.

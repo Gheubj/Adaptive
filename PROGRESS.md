@@ -187,4 +187,6 @@ candidate promotion is made. The completed toolkit remains experimental-only.
 
 Execution is now fail-closed for explicit plans, actual disk space, GGUF
 precision metadata, positive memory estimates, negative throughput and complete
-temporary cleanup. Raw outputs remain in `~/.adaptive/research/phase12`.
+temporary cleanup. The final local suite is `270 passed, 1 skipped`, coverage
+80%, with Ruff, formatting, packaging and clean-wheel installation passing.
+Raw outputs remain in `~/.adaptive/research/phase12`.
