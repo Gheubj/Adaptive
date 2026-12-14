@@ -264,3 +264,17 @@ benchmark metrics cannot pass quality gates.
 The extended Q8/Q6/Q5 pilot remains unmeasured because its external F16 input
 artifact was absent. This is a reproducibility blocker, not a positive or
 negative quality result. The original Q4 candidate remains research-only.
+
+## ADR-0034: recovered Phase 12 matrix remains research-only
+
+Decision: retain the recovered immutable source and generated candidate matrix
+in the owner-local persistent research cache, never in Git. The regenerated F16
+digest differs from the historical digest by 544 bytes despite matching source,
+converter and tested dependency identities; both identities are recorded and
+the difference is not treated as equivalent provenance.
+
+The 100-example task evaluator produced only 3/100 for F16 and 2/100 for every
+quantized candidate. This fails the evaluator suitability check before any
+promotion decision. The development PPL pilot and resource measurements are
+useful engineering evidence only; no quality-preserving quantization or
+automatic precision recommendation is authorized.

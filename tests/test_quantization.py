@@ -106,3 +106,19 @@ def test_execution_requires_approval_and_never_replaces_existing_output(tmp_path
             source_precision=Precision.F16,
             approved=True,
         )
+
+    manifest_path = tmp_path / "new.gguf.manifest.json"
+    manifest = execute_quantization(
+        source,
+        tmp_path / "new.gguf",
+        target=Precision.Q8_0,
+        quantize_tool=tool,
+        expected_tool_sha256=digest,
+        source_commit="a" * 40,
+        source_precision=Precision.F16,
+        approved=True,
+        estimated_memory_bytes=1024**2,
+        manifest_path=manifest_path,
+    )
+    assert manifest.output_size_bytes == (tmp_path / "new.gguf").stat().st_size
+    assert manifest_path.is_file()

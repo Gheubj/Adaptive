@@ -21,6 +21,9 @@ from adaptive_local.quantization.tools import discover_tool, sha256_file
 
 _TARGETS = {
     "q8_0": "Q8_0",
+    "q6_k": "Q6_K",
+    "q5_k_m": "Q5_K_M",
+    "q4_k_m": "Q4_K_M",
     "k_quant": "Q4_K_M",
     "i_quant": "IQ4_XS",
 }
@@ -47,7 +50,14 @@ def execute_quantization(
 ) -> QuantizationManifest:
     if not approved:
         raise PermissionError("quantization requires explicit approval after a compatible plan")
-    if target not in {Precision.Q8_0, Precision.K_QUANT, Precision.I_QUANT}:
+    if target not in {
+        Precision.Q8_0,
+        Precision.Q6_K,
+        Precision.Q5_K_M,
+        Precision.Q4_K_M,
+        Precision.K_QUANT,
+        Precision.I_QUANT,
+    }:
         raise ValueError(f"pinned llama.cpp quantizer does not verify target {target.value}")
     if not source.is_file():
         raise FileNotFoundError(source)
@@ -115,8 +125,8 @@ def execute_quantization(
             arguments=command,
             calibration_dataset=None,
             evaluation_dataset=evaluation_dataset,
-            output_sha256=sha256_file(output),
-            output_size_bytes=output.stat().st_size,
+            output_sha256=sha256_file(temporary),
+            output_size_bytes=temporary.stat().st_size,
             created_at=datetime.now(UTC).isoformat(),
             environment={"platform": platform.platform(), "python": platform.python_version()},
             hardware_fingerprint={

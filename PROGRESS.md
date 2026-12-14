@@ -165,3 +165,11 @@ publication. Invalid quality metrics fail closed. The full local suite is
 `263 passed, 1 skipped`; Ruff, formatting and packaging checks pass. The
 authorized Q8/Q6/Q5 pilot was not run because the external F16 input artifact
 was absent; no additional result is claimed and the original Q4 NO-GO remains.
+
+The source was subsequently recovered into `~/.adaptive/research/phase12` and
+the approved Q8_0, Q6_K, Q5_K_M and regenerated Q4_K_M matrix was converted on
+real Linux CPU. The 100-task held-out scorer recorded F16 `3/100`, Q8/Q6/Q5/Q4
+`2/100` with zero HTTP errors. The 8-chunk development PPL pilot remained
+within 1% relative to F16, but baseline competence was inadequate for a
+confirmatory quality claim. No candidate is promoted; raw evidence remains
+outside Git and Phase 12 is still RESEARCH NO-GO.

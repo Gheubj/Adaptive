@@ -45,8 +45,18 @@ class QuantizationPlanner:
             except ModelIncompatibleError as exc:
                 compatible = False
                 reasons.append(f"invalid GGUF source: {exc}")
+        family = (
+            Precision.K_QUANT
+            if target
+            in {
+                Precision.Q6_K,
+                Precision.Q5_K_M,
+                Precision.Q4_K_M,
+            }
+            else target
+        )
         descriptor = next(
-            (item for item in capability_registry() if item.weight_precision is target), None
+            (item for item in capability_registry() if item.weight_precision is family), None
         )
         if not compatible:
             reasons.append("the verified CPU pilot accepts GGUF source and GGUF output only")
@@ -64,7 +74,16 @@ class QuantizationPlanner:
                 "explicit research approval permits execution; recommendation remains disabled"
             )
         estimated = (
-            max(1, int(size * 0.55)) if target in {Precision.K_QUANT, Precision.I_QUANT} else size
+            max(1, int(size * 0.55))
+            if target
+            in {
+                Precision.K_QUANT,
+                Precision.Q6_K,
+                Precision.Q5_K_M,
+                Precision.Q4_K_M,
+                Precision.I_QUANT,
+            }
+            else size
         )
         temporary = size + estimated
         if expected_temporary_bytes is not None:

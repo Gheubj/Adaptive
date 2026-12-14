@@ -187,7 +187,11 @@ def _parser() -> argparse.ArgumentParser:
     quantize_run = quantize_sub.add_parser("run")
     quantize_run.add_argument("source", type=Path)
     quantize_run.add_argument("output", type=Path)
-    quantize_run.add_argument("--target", choices=("q8_0", "k_quant", "i_quant"), required=True)
+    quantize_run.add_argument(
+        "--target",
+        choices=("q8_0", "q6_k", "q5_k_m", "q4_k_m", "k_quant", "i_quant"),
+        required=True,
+    )
     quantize_run.add_argument("--tool", type=Path, required=True)
     quantize_run.add_argument("--source-repo")
     quantize_run.add_argument("--source-revision")

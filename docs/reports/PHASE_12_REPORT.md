@@ -102,3 +102,40 @@ the repository contains no model weights and no replacement download was
 performed. No new candidate quality, memory or performance result is claimed.
 The original Q4 result remains the only real candidate evidence and the
 recommendation remains **RESEARCH NO-GO**.
+
+## Extended-study checkpoint
+
+The approved source was recovered into the persistent cache
+`~/.adaptive/research/phase12` rather than `/tmp`. The immutable safetensors
+file is 988,097,824 bytes with SHA-256
+`fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe`.
+Reconversion with converter SHA-256
+`297502d115010e97b996e20dc9cdcfc90ee293df9b616259e5a646b64f410630`,
+torch `2.15.0+cpu`, transformers `4.57.6`, safetensors `0.8.0`, numpy
+`2.5.5`, PyYAML `6.0.4` and sentencepiece `0.2.0/0.2.1` produced the same
+F16 digest `4e55be62ce498816f8cdb739ace3dd4cb61383b6c675616201a508f909425dcc`
+and size 994,156,512 bytes. It differs from the historical F16 digest by 544
+bytes; changing sentencepiece did not change the result, so the historical
+conversion environment is not fully reproducible and the difference remains
+documented rather than hidden.
+
+The real CPU development matrix was generated from this recovered F16 source:
+
+| Candidate | Size (bytes) | SHA-256 | PPL pilot (8 chunks) | Peak RSS (KiB) | Task score (100 held-out) |
+|---|---:|---|---:|---:|---:|
+| F16 baseline | 994,156,512 | `4e55be62...425dcc` | 3.0494 ± 0.14157 | 1,976,044 | 3/100 |
+| Q8_0 | 531,067,872 | `8a419949...954d86` | 3.0422 ± 0.14058 | 1,524,188 | 2/100 |
+| Q6_K | 505,736,160 | `e174ec5e...19af98` | 3.0625 ± 0.14240 | 1,501,792 | 2/100 |
+| Q5_K_M | 420,085,728 | `121032c2...d28495` | 3.0297 ± 0.13969 | 1,417,740 | 2/100 |
+| Q4_K_M regenerated | 397,807,584 | `9b9f460b...f21563` | 3.0806 ± 0.14218 | 1,425,096 | 2/100 |
+
+The task scorer had zero HTTP errors and raw per-example JSON is retained in
+the persistent cache. The development PPL pilot is not the final confirmatory
+PPL gate. More importantly, the F16 baseline achieved only 3/100 on the locked
+task evaluator, so the evaluator/model combination fails the preregistered
+baseline-competence suitability check. No candidate is eligible for promotion;
+the result is **RESEARCH NO-GO**, not a quantization benefit claim.
+
+`scripts/run_phase12_confirmatory.py` provides a portable runner for repeating
+the same PPL and task measurements with caller-supplied paths. It publishes no
+artifacts and does not alter model registration.
