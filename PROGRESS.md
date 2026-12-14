@@ -157,3 +157,11 @@ gate is not met. The new planner, staged execution, quality/Pareto analysis and
 registry rollback tests pass; no generated capability is verified or promoted.
 See `docs/PHASE_12_QUANTIZATION_PROTOCOL.md` and
 `docs/reports/PHASE_12_REPORT.md`.
+
+The engineering-corrections checkpoint is complete locally: execution now
+requires a current approved plan, trusted tool digest, explicit source
+precision, resource admission and non-destructive artifact/manifest
+publication. Invalid quality metrics fail closed. The full local suite is
+`263 passed, 1 skipped`; Ruff, formatting and packaging checks pass. The
+authorized Q8/Q6/Q5 pilot was not run because the external F16 input artifact
+was absent; no additional result is claimed and the original Q4 NO-GO remains.

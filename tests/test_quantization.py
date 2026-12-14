@@ -1,3 +1,5 @@
+import hashlib
+import struct
 from pathlib import Path
 
 import pytest
@@ -9,6 +11,7 @@ from adaptive_local.quantization import (
     SupportStatus,
 )
 from adaptive_local.quantization.capabilities import capability_registry
+from adaptive_local.quantization.execution import execute_quantization
 from adaptive_local.quantization.tools import discover_tool
 
 
@@ -65,6 +68,41 @@ def test_tool_identity_binds_checksum_and_source_commit(tmp_path: Path) -> None:
     tool = tmp_path / "tool"
     tool.write_text("#!/bin/sh\nprintf 'tool 1\\n'\n")
     tool.chmod(0o700)
-    identity = discover_tool(tool, source_commit="a" * 40)
+    digest = hashlib.sha256(tool.read_bytes()).hexdigest()
+    identity = discover_tool(tool, source_commit="a" * 40, expected_sha256=digest)
     assert identity.sha256
     assert identity.source_commit == "a" * 40
+
+
+def test_execution_requires_approval_and_never_replaces_existing_output(tmp_path: Path) -> None:
+    source = tmp_path / "source.gguf"
+    source.write_bytes(b"GGUF" + struct.pack("<IQQ", 3, 0, 0))
+    tool = tmp_path / "quantize"
+    tool.write_text(
+        '#!/bin/sh\nif [ "$1" = "--version" ]; then echo pinned; else cp "$1" "$2"; fi\n'
+    )
+    tool.chmod(0o700)
+    digest = hashlib.sha256(tool.read_bytes()).hexdigest()
+    with pytest.raises(PermissionError):
+        execute_quantization(
+            source,
+            tmp_path / "candidate.gguf",
+            target=Precision.K_QUANT,
+            quantize_tool=tool,
+            expected_tool_sha256=digest,
+            source_commit="a" * 40,
+            source_precision=Precision.F16,
+        )
+    output = tmp_path / "candidate.gguf"
+    output.write_bytes(b"existing")
+    with pytest.raises(FileExistsError):
+        execute_quantization(
+            source,
+            output,
+            target=Precision.K_QUANT,
+            quantize_tool=tool,
+            expected_tool_sha256=digest,
+            source_commit="a" * 40,
+            source_precision=Precision.F16,
+            approved=True,
+        )

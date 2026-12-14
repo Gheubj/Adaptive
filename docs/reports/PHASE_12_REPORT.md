@@ -75,3 +75,30 @@ reused. No runtime binary, model weight or private data is committed.
 The completion gate is therefore **not met**: a real end-to-end path is valid,
 but the resulting profile does not pass the frozen task-quality gate. Phase 12
 should remain research-only pending a separately authorized quality study.
+
+## Engineering corrections checkpoint
+
+The execution path now requires explicit approval after a current compatible
+plan; the plan binds the GGUF source, explicit source precision, trusted tool
+SHA-256, pinned source commit and resource checks while preserving the 512 MiB
+reserve. Execution rejects malformed input, source/output aliasing, existing
+artifact replacement and mismatched plans. Artifact and manifest publication is
+staged and rolled back on failure. Quality gates reject non-finite,
+out-of-range and negative measurements.
+
+The focused regression set is 14 tests; the full local suite is **263 passed,
+1 skipped**. Ruff, formatting, wheel/sdist build and consumer installation
+with declared dependencies pass. A deliberately dependency-free `--no-deps`
+import failed with the expected missing `pydantic` error and is not counted as
+a valid installation.
+
+## Extended-study execution status
+
+An authorized development pilot for Q8_0, Q6_K and Q5_K_M was attempted using
+the pinned quantizer digest and source commit. It was not executed because the
+previously used external F16 source artifact at
+`/tmp/adaptive-phase12-source/qwen2.5-0.5b-f16.gguf` was no longer present;
+the repository contains no model weights and no replacement download was
+performed. No new candidate quality, memory or performance result is claimed.
+The original Q4 result remains the only real candidate evidence and the
+recommendation remains **RESEARCH NO-GO**.

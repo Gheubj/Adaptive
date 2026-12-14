@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 
@@ -21,6 +22,15 @@ class QualityGate:
         self, baseline: CandidateMetrics, candidate: CandidateMetrics
     ) -> tuple[bool, tuple[str, ...]]:
         reasons: list[str] = []
+        for label, metrics in (("baseline", baseline), ("candidate", candidate)):
+            if not math.isfinite(metrics.perplexity) or metrics.perplexity <= 0:
+                reasons.append(f"{label} perplexity must be finite and positive")
+            if not math.isfinite(metrics.task_score) or not 0 <= metrics.task_score <= 1:
+                reasons.append(f"{label} task score must be finite and bounded")
+            if metrics.peak_memory_bytes < 0 or not math.isfinite(metrics.decode_tokens_per_second):
+                reasons.append(f"{label} resource metrics are invalid")
+        if reasons:
+            return False, tuple(reasons)
         if candidate.perplexity > baseline.perplexity * (1 + self.max_perplexity_increase_ratio):
             reasons.append("perplexity degradation exceeds the frozen 10% limit")
         if candidate.task_score < baseline.task_score + self.min_task_score_delta:

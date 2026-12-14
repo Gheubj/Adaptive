@@ -15,6 +15,7 @@ class GGUFMetadata(BaseModel):
     metadata_count: int
     architecture: str | None = None
     quantization: str | None = None
+    file_type: int | None = None
     tokenizer: str | None = None
     chat_template: str | None = None
     limited_scan: bool = True

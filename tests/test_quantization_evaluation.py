@@ -1,3 +1,5 @@
+import math
+
 from adaptive_local.quantization import CandidateMetrics, QualityGate, pareto_frontier
 
 
@@ -18,3 +20,17 @@ def test_pareto_frontier_excludes_dominated_candidate() -> None:
         metric("small", 10.5, 0.89, 60, 9.5),
     )
     assert {item.name for item in pareto_frontier(candidates)} == {"baseline", "small"}
+
+
+def test_quality_gate_rejects_non_finite_and_invalid_metrics() -> None:
+    baseline = metric("f16", 10.0, 0.90, 100, 10.0)
+    accepted, reasons = QualityGate().evaluate(baseline, metric("bad", math.nan, 0.90, 100, 10.0))
+    assert not accepted
+    assert "finite" in " ".join(reasons)
+
+
+def test_quality_gate_rejects_out_of_range_task_score() -> None:
+    baseline = metric("f16", 10.0, 0.90, 100, 10.0)
+    accepted, reasons = QualityGate().evaluate(baseline, metric("bad", 10.0, 1.1, 100, 10.0))
+    assert not accepted
+    assert "bounded" in " ".join(reasons)

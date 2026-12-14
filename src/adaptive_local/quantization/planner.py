@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from adaptive_local.models.gguf import inspect_gguf
 from adaptive_local.quantization.capabilities import capability_registry
 from adaptive_local.quantization.schemas import (
     ArtifactFormat,
@@ -10,6 +11,7 @@ from adaptive_local.quantization.schemas import (
     SupportStatus,
 )
 from adaptive_local.runtimes.artifacts import sha256_file
+from adaptive_local.runtimes.errors import ModelIncompatibleError
 
 
 class QuantizationPlanner:
@@ -26,27 +28,59 @@ class QuantizationPlanner:
         disk_budget_bytes: int | None = None,
         memory_budget_bytes: int | None = None,
         calibration: bool = False,
+        source_precision: Precision = Precision.UNKNOWN,
+        tool_sha256: str | None = None,
+        expected_temporary_bytes: int | None = None,
+        estimated_memory_bytes: int | None = None,
+        explicit_research_approval: bool = False,
     ) -> QuantizationPlan:
         if not source.is_file():
             raise FileNotFoundError(source)
         size = source.stat().st_size
+        reasons: list[str] = []
+        compatible = source.suffix.lower() == ".gguf" and artifact_format is ArtifactFormat.GGUF
+        if source.suffix.lower() == ".gguf":
+            try:
+                inspect_gguf(source)
+            except ModelIncompatibleError as exc:
+                compatible = False
+                reasons.append(f"invalid GGUF source: {exc}")
         descriptor = next(
             (item for item in capability_registry() if item.weight_precision is target), None
         )
-        reasons: list[str] = []
-        compatible = source.suffix.lower() == ".gguf" and artifact_format is ArtifactFormat.GGUF
         if not compatible:
             reasons.append("the verified CPU pilot accepts GGUF source and GGUF output only")
+        if source_precision not in {Precision.F32, Precision.F16, Precision.BF16}:
+            compatible = False
+            reasons.append("source precision must be explicitly verified as F32, F16 or BF16")
         if descriptor is None:
             compatible = False
             reasons.append(f"no capability descriptor for {target.value}")
-        elif descriptor.status is not SupportStatus.VERIFIED:
+        elif descriptor.status is not SupportStatus.VERIFIED and not explicit_research_approval:
             compatible = False
             reasons.append(f"{target.value} has no verified conversion/runtime evidence")
+        elif descriptor.status is not SupportStatus.VERIFIED:
+            reasons.append(
+                "explicit research approval permits execution; recommendation remains disabled"
+            )
         estimated = (
             max(1, int(size * 0.55)) if target in {Precision.K_QUANT, Precision.I_QUANT} else size
         )
         temporary = size + estimated
+        if expected_temporary_bytes is not None:
+            temporary = expected_temporary_bytes
+        if tool_sha256 is None:
+            compatible = False
+            reasons.append("trusted quantizer digest is required")
+        if estimated_memory_bytes is None:
+            compatible = False
+            reasons.append("conversion memory estimate is required; unknown memory fails closed")
+        elif estimated_memory_bytes < 0:
+            compatible = False
+            reasons.append("conversion memory estimate cannot be negative")
+        elif estimated_memory_bytes + self.safety_reserve_bytes > self.available_ram_bytes:
+            compatible = False
+            reasons.append("estimated conversion memory would cross the 512 MiB safety reserve")
         if disk_budget_bytes is not None and temporary > disk_budget_bytes:
             compatible = False
             reasons.append("estimated temporary storage exceeds the requested disk budget")
@@ -72,5 +106,8 @@ class QuantizationPlanner:
             required_tools=("llama-quantize",),
             evidence_confidence=descriptor.status if descriptor else SupportStatus.UNKNOWN,
             calibration_required=calibration,
+            estimated_runtime_memory_bytes=estimated_memory_bytes,
             dry_run=True,
+            source_precision=source_precision,
+            tool_sha256=tool_sha256,
         )

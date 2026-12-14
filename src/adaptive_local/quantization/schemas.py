@@ -86,6 +86,8 @@ class QuantizationPlan(StrictModel):
     calibration_required: bool
     quality_evidence: str = "unknown"
     dry_run: bool = True
+    source_precision: Precision = Precision.UNKNOWN
+    tool_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class QuantizationManifest(StrictModel):

@@ -192,6 +192,9 @@ def _parser() -> argparse.ArgumentParser:
     quantize_run.add_argument("--source-repo")
     quantize_run.add_argument("--source-revision")
     quantize_run.add_argument("--source-commit")
+    quantize_run.add_argument("--source-precision", choices=("f32", "f16", "bf16"), required=True)
+    quantize_run.add_argument("--expected-tool-sha256", required=True)
+    quantize_run.add_argument("--estimated-memory-mib", type=int, required=True)
     quantize_run.add_argument("--yes", action="store_true")
     quantize_run.add_argument("--json", action="store_true", dest="as_json")
     run = commands.add_parser("run", help="run one local model through a verified engine")
@@ -1096,6 +1099,21 @@ def _quantize_command(args: argparse.Namespace) -> int:
         return 0 if plan.compatible else 2
     if not args.yes:
         raise ValueError("quantization requires --yes after reviewing the plan")
+    import psutil
+
+    planner = QuantizationPlanner(available_ram_bytes=psutil.virtual_memory().available)
+    plan = planner.plan(
+        args.source,
+        target=Precision(args.target),
+        source_precision=Precision(args.source_precision),
+        tool_sha256=args.expected_tool_sha256,
+        explicit_research_approval=True,
+        expected_temporary_bytes=args.source.stat().st_size * 2,
+        estimated_memory_bytes=args.estimated_memory_mib * 1024**2,
+    )
+    if not plan.compatible:
+        raise ValueError("quantization plan rejected: " + "; ".join(plan.reasons))
+    manifest_path = args.output.with_suffix(args.output.suffix + ".manifest.json")
     manifest = execute_quantization(
         args.source,
         args.output,
@@ -1104,9 +1122,13 @@ def _quantize_command(args: argparse.Namespace) -> int:
         source_commit=args.source_commit,
         source_repo=args.source_repo,
         source_revision=args.source_revision,
+        source_precision=Precision(args.source_precision),
+        expected_tool_sha256=args.expected_tool_sha256,
+        approved=True,
+        plan=plan,
+        manifest_path=manifest_path,
+        estimated_memory_bytes=args.estimated_memory_mib * 1024**2,
     )
-    manifest_path = args.output.with_suffix(args.output.suffix + ".manifest.json")
-    manifest_path.write_text(manifest.model_dump_json(indent=2) + "\n")
     payload = {
         "output": str(args.output),
         "manifest": str(manifest_path),

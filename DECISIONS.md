@@ -252,3 +252,15 @@ within the proposed research limit. Its separate deterministic task score was
 five-percentage-point degradation limit. The roadmap completion gate therefore
 fails. No automatic precision change, published model weight, or Phase 13 work
 is authorized by this result.
+## ADR-0033: Phase 12 execution corrections remain fail-closed
+
+Decision: require an explicit current plan and approval before conversion. The
+plan binds the inspected GGUF source, declared source precision, trusted
+quantizer digest, pinned source commit and available resources while preserving
+the 512 MiB reserve. Existing model artifacts and manifests are never replaced;
+generated output and provenance are staged and published atomically. Invalid
+benchmark metrics cannot pass quality gates.
+
+The extended Q8/Q6/Q5 pilot remains unmeasured because its external F16 input
+artifact was absent. This is a reproducibility blocker, not a positive or
+negative quality result. The original Q4 candidate remains research-only.
