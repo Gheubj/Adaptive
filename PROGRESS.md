@@ -139,7 +139,7 @@ formatting, wheel/sdist build and clean-wheel installation pass. Scope remains L
 text-only OpenAI-compatible API, Open WebUI and Continue. Windows, macOS, GPU, Agent Mode,
 autocomplete, function calling and PyPI publication are not supported or claimed.
 
-## Phase 12 Quantization Toolkit — IN PROGRESS
+## Phase 12 Quantization Toolkit — RESEARCH NO-GO
 
 Started from main `8a158b62f19790d7fc02ca576d70c2ff04fc91df` on the owner-authorized
 branch `codex/adaptive-phase12`. The implementation is fail-closed and reuses the
@@ -148,7 +148,12 @@ uses llama.cpp `a300a9c33462f23d9d61e951650d249486f2b0f6`; its quantize and perp
 utilities were built in the existing runtime build without changing the source checkout.
 
 The first immutable source is Qwen2.5-0.5B-Instruct revision
-`7ae557604adf67be50417f59c2c2f167def9a775` under Apache-2.0. Conversion evidence is
-still being collected. The new planner, staged execution, quality/Pareto analysis and
-registry rollback tests pass; no capability is marked verified before real artifact and
-runtime evidence. See `docs/PHASE_12_QUANTIZATION_PROTOCOL.md`.
+`7ae557604adf67be50417f59c2c2f167def9a775` under Apache-2.0. The real pilot completed
+the path `BF16 safetensors → F16 GGUF → Q4_K_M`; the generated artifact loaded and
+generated text. Perplexity stayed within the proposed 10% research limit, but the
+separate deterministic task score fell from 1/4 for F16 to 0/4 for generated Q4,
+failing the proposed five-percentage-point limit. The original Phase 12 completion
+gate is not met. The new planner, staged execution, quality/Pareto analysis and
+registry rollback tests pass; no generated capability is verified or promoted.
+See `docs/PHASE_12_QUANTIZATION_PROTOCOL.md` and
+`docs/reports/PHASE_12_REPORT.md`.

@@ -241,3 +241,14 @@ out task score degradation ≤5 percentage points, valid artifact/load/integrity
 checks, and the 512 MiB safety reserve. Failed candidates remain research-only;
 registry changes are transactional and rollback-safe. No GPU, mixed-precision,
 AWQ, GPTQ, EXL3 or function-calling support is claimed by this pilot.
+
+## ADR-0032: Phase 12 pilot remains research-only after a failed quality gate
+
+Decision: retain the quantization pipeline and real conversion evidence, but do
+not verify or register the generated Q4_K_M profile. The pinned Qwen pilot
+loaded successfully and reduced storage/RSS, while perplexity degraded 5.38%
+within the proposed research limit. Its separate deterministic task score was
+0/4 versus 1/4 for the converted F16 baseline, exceeding the proposed
+five-percentage-point degradation limit. The roadmap completion gate therefore
+fails. No automatic precision change, published model weight, or Phase 13 work
+is authorized by this result.

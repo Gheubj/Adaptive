@@ -9,6 +9,7 @@ from adaptive_local.quantization import (
     SupportStatus,
 )
 from adaptive_local.quantization.capabilities import capability_registry
+from adaptive_local.quantization.tools import discover_tool
 
 
 def test_capability_registry_is_explicit_and_fail_closed() -> None:
@@ -58,3 +59,12 @@ def test_non_cpu_pilot_targets_are_not_claimed(target: Precision, tmp_path: Path
     source.write_bytes(b"GGUF" + b"x" * 128)
     plan = QuantizationPlanner(available_ram_bytes=8 * 1024**3).plan(source, target=target)
     assert plan.compatible is False
+
+
+def test_tool_identity_binds_checksum_and_source_commit(tmp_path: Path) -> None:
+    tool = tmp_path / "tool"
+    tool.write_text("#!/bin/sh\nprintf 'tool 1\\n'\n")
+    tool.chmod(0o700)
+    identity = discover_tool(tool, source_commit="a" * 40)
+    assert identity.sha256
+    assert identity.source_commit == "a" * 40

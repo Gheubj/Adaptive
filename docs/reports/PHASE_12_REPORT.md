@@ -1,0 +1,77 @@
+# Phase 12 Quantization Toolkit report
+
+Status: **RESEARCH NO-GO** for promotion of the pilot profile. The conversion
+pipeline and artifact checks are functional, but the proposed task-quality gate
+did not pass. The generated model remains an opt-in research artifact outside
+the repository; no model weights are published.
+
+## Scope and provenance
+
+The experiment ran on Linux x86_64 CPU with the existing llama.cpp checkout at
+`a300a9c33462f23d9d61e951650d249486f2b0f6`. The runtime binary SHA-256 is
+`f8f9e4cb6ff38ccfd9e488bd5b4cf5ec5362a7ee97b6f473660d129eef6b1b2f`, the
+quantizer SHA-256 is
+`0e3c9bb9f609842d12fe9d14ae80ec96643dc3592af7420e376d6fbf38877699`, and the
+perplexity binary SHA-256 is
+`1feb2b2542bdcfb15f7301b78f90e9d8f5dc3df7c20e0cdb5d0ee48250ecdda6`.
+
+The source was `Qwen/Qwen2.5-0.5B-Instruct` at immutable revision
+`7ae557604adf67be50417f59c2c2f167def9a775`, license Apache-2.0. The downloaded
+`model.safetensors` was 988,097,824 bytes with SHA-256
+`fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe`. The source
+weights were BF16 and were converted to F16 GGUF before quantization. The
+conversion script SHA-256 was
+`297502d115010e97b996e20dc9cdcfc90ee293df9b616259e5a646b64f410630`; the
+isolated conversion environment used torch `2.15.0+cpu`, transformers `4.57.6`,
+safetensors `0.8.0`, numpy `2.5.5` and PyYAML `6.0.4`.
+
+## Real conversion and load evidence
+
+The actual path was HF safetensors → F16 GGUF → Q4_K_M GGUF. The F16 artifact
+was 994,157,056 bytes, SHA-256
+`496202ff612406aa4d5df0e6676c48d1ccef166eef8c6f4c8df8d9581baaaecc`. The
+generated Q4_K_M artifact was 397,808,128 bytes, SHA-256
+`084976f55918bcf618d521f62e6f46ec50648f783ad7b1f0e25af4b8a6f7c2e6`; an
+independent repeat produced the identical digest in 5.45 seconds. The existing
+Q4 comparison artifact was 491,400,032 bytes, SHA-256
+`74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db`.
+
+The generated GGUF passed magic/integrity checks, loaded in the pinned runtime,
+reported loopback readiness, and returned a real chat response. The execution
+manifest was written beside the external artifact and records the exact source,
+tool, arguments and output digest. Conversion memory peaked at 984,540 KiB.
+
+## Frozen quality protocol and results
+
+The protocol was fixed before confirmatory measurement: perplexity increase no
+greater than 10% and held-out deterministic task score degradation no greater
+than five percentage points. These are proposed research thresholds, not
+roadmap thresholds. The separate held-out text corpus SHA-256 was
+`c57eedcc4d396eea1ecd97389f9fa654514b8cd44fc15a753f53aa1b4d6d0dfb`.
+
+| Candidate | PPL (one 512-token chunk) | Peak RSS | Wall time | Size |
+|---|---:|---:|---:|---:|
+| Converted F16 baseline | 35.9870 ± 6.93486 | 1,366,416 KiB | 5.29 s | 994,157,056 B |
+| Generated Q4_K_M | 37.9244 ± 7.36168 | 817,668 KiB | 3.91 s | 397,808,128 B |
+| Existing Q4 comparison | 35.5839 ± 6.89762 | 908,844 KiB | 3.88 s | 491,400,032 B |
+
+Generated Q4 perplexity increased 5.38% and therefore passed the proposed
+perplexity limit. However, the four deterministic task prompts scored 1/4 for
+the F16 baseline and 0/4 for generated Q4 (−25 percentage points), so the
+quality gate failed. The generated Q4 is not eligible for recommendation or
+registration as a default model. Lower storage and lower observed RSS are not
+treated as a quality or speed victory.
+
+## Implementation and safety
+
+The branch adds fail-closed capability descriptors, a dry-run planner, pinned
+tool identity, staged atomic execution, explicit weight/activation/KV precision
+fields, quality/Pareto analysis and transactional registry rollback. The 512 MiB
+reserve is preserved. AWQ, GPTQ, EXL3, FP8, NVFP4, MXFP4 and importance-aware
+quantization remain UNKNOWN/unsupported for this pilot; no unsupported backend
+is simulated. The existing runtime, model registry and benchmark components are
+reused. No runtime binary, model weight or private data is committed.
+
+The completion gate is therefore **not met**: a real end-to-end path is valid,
+but the resulting profile does not pass the frozen task-quality gate. Phase 12
+should remain research-only pending a separately authorized quality study.

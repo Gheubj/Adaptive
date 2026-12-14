@@ -191,6 +191,7 @@ def _parser() -> argparse.ArgumentParser:
     quantize_run.add_argument("--tool", type=Path, required=True)
     quantize_run.add_argument("--source-repo")
     quantize_run.add_argument("--source-revision")
+    quantize_run.add_argument("--source-commit")
     quantize_run.add_argument("--yes", action="store_true")
     quantize_run.add_argument("--json", action="store_true", dest="as_json")
     run = commands.add_parser("run", help="run one local model through a verified engine")
@@ -1100,6 +1101,7 @@ def _quantize_command(args: argparse.Namespace) -> int:
         args.output,
         target=Precision(args.target),
         quantize_tool=args.tool,
+        source_commit=args.source_commit,
         source_repo=args.source_repo,
         source_revision=args.source_revision,
     )
