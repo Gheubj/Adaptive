@@ -27,7 +27,11 @@ class QualityGate:
                 reasons.append(f"{label} perplexity must be finite and positive")
             if not math.isfinite(metrics.task_score) or not 0 <= metrics.task_score <= 1:
                 reasons.append(f"{label} task score must be finite and bounded")
-            if metrics.peak_memory_bytes < 0 or not math.isfinite(metrics.decode_tokens_per_second):
+            if (
+                metrics.peak_memory_bytes < 0
+                or not math.isfinite(metrics.decode_tokens_per_second)
+                or metrics.decode_tokens_per_second < 0
+            ):
                 reasons.append(f"{label} resource metrics are invalid")
         if reasons:
             return False, tuple(reasons)

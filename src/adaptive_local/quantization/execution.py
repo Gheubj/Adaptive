@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import platform
+import shutil
 import subprocess
 import tempfile
 from datetime import UTC, datetime
@@ -44,7 +45,7 @@ def execute_quantization(
     expected_tool_sha256: str | None = None,
     source_precision: Precision = Precision.UNKNOWN,
     approved: bool = False,
-    plan: QuantizationPlan | None = None,
+    plan: QuantizationPlan,
     manifest_path: Path | None = None,
     estimated_memory_bytes: int | None = None,
 ) -> QuantizationManifest:
@@ -67,7 +68,12 @@ def execute_quantization(
         raise FileExistsError(f"refusing to replace existing artifact: {output}")
     if manifest_path is not None and manifest_path.exists():
         raise FileExistsError(f"refusing to replace existing manifest: {manifest_path}")
-    inspect_gguf(source)
+    metadata = inspect_gguf(source, scan_metadata=True)
+    detected_precision = {0: Precision.F32, 1: Precision.F16, 30: Precision.BF16}.get(
+        metadata.file_type
+    )
+    if detected_precision is not source_precision:
+        raise ValueError("source precision does not match GGUF general.file_type metadata")
     available = psutil.virtual_memory().available
     if available <= safety_reserve_bytes:
         raise RuntimeError("quantization would cross the 512 MiB safety reserve")
@@ -86,17 +92,23 @@ def execute_quantization(
         estimated_memory_bytes=estimated_memory_bytes,
         explicit_research_approval=True,
     )
-    if plan is not None and plan.model_dump(exclude={"dry_run"}) != computed_plan.model_dump(
-        exclude={"dry_run"}
-    ):
+    if plan.model_dump(exclude={"dry_run"}) != computed_plan.model_dump(exclude={"dry_run"}):
         raise ValueError("execution plan does not match the current source, tool or resources")
+    if (
+        plan.estimated_temporary_bytes is None
+        or shutil.disk_usage(output.parent).free < plan.estimated_temporary_bytes
+    ):
+        raise RuntimeError("output filesystem lacks the planned temporary storage")
     if not computed_plan.compatible:
         raise RuntimeError("quantization plan rejected: " + "; ".join(computed_plan.reasons))
     output.parent.mkdir(parents=True, exist_ok=True)
-    temporary = Path(
-        tempfile.mkstemp(prefix=f".{output.name}.", suffix=".partial", dir=output.parent)[1]
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{output.name}.", suffix=".partial", dir=output.parent
     )
-    os.unlink(temporary)
+    os.close(descriptor)
+    temporary = Path(temporary_name)
+    temporary.unlink(missing_ok=True)
+    manifest_temporary: Path | None = None
     try:
         command = (str(quantize_tool), str(source), str(temporary), _TARGETS[target.value])
         completed = subprocess.run(command, capture_output=True, text=True, timeout=timeout_seconds)
@@ -135,7 +147,6 @@ def execute_quantization(
             },
             limitations=("Quality and performance evidence must be collected separately.",),
         )
-        manifest_temporary = None
         if manifest_path is not None:
             manifest_path.parent.mkdir(parents=True, exist_ok=True)
             manifest_temporary = manifest_path.with_suffix(manifest_path.suffix + ".partial")
@@ -150,4 +161,6 @@ def execute_quantization(
         return manifest
     except Exception:
         temporary.unlink(missing_ok=True)
+        if manifest_temporary is not None:
+            manifest_temporary.unlink(missing_ok=True)
         raise

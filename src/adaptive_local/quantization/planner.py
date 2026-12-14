@@ -39,9 +39,10 @@ class QuantizationPlanner:
         size = source.stat().st_size
         reasons: list[str] = []
         compatible = source.suffix.lower() == ".gguf" and artifact_format is ArtifactFormat.GGUF
+        metadata = None
         if source.suffix.lower() == ".gguf":
             try:
-                inspect_gguf(source)
+                metadata = inspect_gguf(source, scan_metadata=True)
             except ModelIncompatibleError as exc:
                 compatible = False
                 reasons.append(f"invalid GGUF source: {exc}")
@@ -63,6 +64,14 @@ class QuantizationPlanner:
         if source_precision not in {Precision.F32, Precision.F16, Precision.BF16}:
             compatible = False
             reasons.append("source precision must be explicitly verified as F32, F16 or BF16")
+        file_type_precision = {0: Precision.F32, 1: Precision.F16, 30: Precision.BF16}
+        detected_precision = file_type_precision.get(metadata.file_type) if metadata else None
+        if detected_precision is None:
+            compatible = False
+            reasons.append("GGUF general.file_type metadata must identify F32, F16 or BF16")
+        elif detected_precision is not source_precision:
+            compatible = False
+            reasons.append("source precision does not match GGUF general.file_type metadata")
         if descriptor is None:
             compatible = False
             reasons.append(f"no capability descriptor for {target.value}")
@@ -94,9 +103,9 @@ class QuantizationPlanner:
         if estimated_memory_bytes is None:
             compatible = False
             reasons.append("conversion memory estimate is required; unknown memory fails closed")
-        elif estimated_memory_bytes < 0:
+        elif estimated_memory_bytes <= 0:
             compatible = False
-            reasons.append("conversion memory estimate cannot be negative")
+            reasons.append("conversion memory estimate must be positive")
         elif estimated_memory_bytes + self.safety_reserve_bytes > self.available_ram_bytes:
             compatible = False
             reasons.append("estimated conversion memory would cross the 512 MiB safety reserve")
@@ -125,7 +134,9 @@ class QuantizationPlanner:
             required_tools=("llama-quantize",),
             evidence_confidence=descriptor.status if descriptor else SupportStatus.UNKNOWN,
             calibration_required=calibration,
-            estimated_runtime_memory_bytes=estimated_memory_bytes,
+            estimated_runtime_memory_bytes=(
+                max(1, estimated_memory_bytes) if estimated_memory_bytes is not None else None
+            ),
             dry_run=True,
             source_precision=source_precision,
             tool_sha256=tool_sha256,

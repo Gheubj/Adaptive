@@ -1,7 +1,9 @@
 import hashlib
 import struct
 from pathlib import Path
+from types import SimpleNamespace
 
+import psutil
 import pytest
 
 from adaptive_local.quantization import (
@@ -13,6 +15,23 @@ from adaptive_local.quantization import (
 from adaptive_local.quantization.capabilities import capability_registry
 from adaptive_local.quantization.execution import execute_quantization
 from adaptive_local.quantization.tools import discover_tool
+
+
+def _f16_gguf() -> bytes:
+    metadata = bytearray()
+    for key, value_type, value in (
+        ("general.architecture", 8, "qwen2"),
+        ("general.file_type", 4, 1),
+    ):
+        encoded = key.encode()
+        metadata += struct.pack("<Q", len(encoded)) + encoded
+        metadata += struct.pack("<I", value_type)
+        if value_type == 8:
+            encoded_value = value.encode()
+            metadata += struct.pack("<Q", len(encoded_value)) + encoded_value
+        else:
+            metadata += struct.pack("<I", value)
+    return b"GGUF" + struct.pack("<IQQ", 3, 0, 2) + metadata
 
 
 def test_capability_registry_is_explicit_and_fail_closed() -> None:
@@ -76,22 +95,19 @@ def test_tool_identity_binds_checksum_and_source_commit(tmp_path: Path) -> None:
 
 def test_execution_requires_approval_and_never_replaces_existing_output(tmp_path: Path) -> None:
     source = tmp_path / "source.gguf"
-    source.write_bytes(b"GGUF" + struct.pack("<IQQ", 3, 0, 0))
+    source.write_bytes(_f16_gguf())
     tool = tmp_path / "quantize"
     tool.write_text(
         '#!/bin/sh\nif [ "$1" = "--version" ]; then echo pinned; else cp "$1" "$2"; fi\n'
     )
     tool.chmod(0o700)
     digest = hashlib.sha256(tool.read_bytes()).hexdigest()
-    with pytest.raises(PermissionError):
+    with pytest.raises(TypeError):
         execute_quantization(
             source,
             tmp_path / "candidate.gguf",
             target=Precision.K_QUANT,
             quantize_tool=tool,
-            expected_tool_sha256=digest,
-            source_commit="a" * 40,
-            source_precision=Precision.F16,
         )
     output = tmp_path / "candidate.gguf"
     output.write_bytes(b"existing")
@@ -105,6 +121,15 @@ def test_execution_requires_approval_and_never_replaces_existing_output(tmp_path
             source_commit="a" * 40,
             source_precision=Precision.F16,
             approved=True,
+            plan=QuantizationPlanner(available_ram_bytes=psutil.virtual_memory().available).plan(
+                source,
+                target=Precision.K_QUANT,
+                source_precision=Precision.F16,
+                tool_sha256=digest,
+                explicit_research_approval=True,
+                expected_temporary_bytes=source.stat().st_size * 2,
+                estimated_memory_bytes=1024**2,
+            ),
         )
 
     manifest_path = tmp_path / "new.gguf.manifest.json"
@@ -119,6 +144,80 @@ def test_execution_requires_approval_and_never_replaces_existing_output(tmp_path
         approved=True,
         estimated_memory_bytes=1024**2,
         manifest_path=manifest_path,
+        plan=QuantizationPlanner(available_ram_bytes=psutil.virtual_memory().available).plan(
+            source,
+            target=Precision.Q8_0,
+            source_precision=Precision.F16,
+            tool_sha256=digest,
+            explicit_research_approval=True,
+            expected_temporary_bytes=source.stat().st_size * 2,
+            estimated_memory_bytes=1024**2,
+        ),
     )
     assert manifest.output_size_bytes == (tmp_path / "new.gguf").stat().st_size
     assert manifest_path.is_file()
+
+
+def test_planner_rejects_zero_memory_estimate(tmp_path: Path) -> None:
+    source = tmp_path / "source.gguf"
+    source.write_bytes(_f16_gguf())
+    plan = QuantizationPlanner(available_ram_bytes=8 * 1024**3).plan(
+        source,
+        target=Precision.Q8_0,
+        source_precision=Precision.F16,
+        tool_sha256="a" * 64,
+        estimated_memory_bytes=0,
+        explicit_research_approval=True,
+    )
+    assert not plan.compatible
+    assert any("must be positive" in reason for reason in plan.reasons)
+
+
+def test_planner_rejects_precision_mismatch_from_gguf_metadata(tmp_path: Path) -> None:
+    source = tmp_path / "source.gguf"
+    source.write_bytes(_f16_gguf())
+    plan = QuantizationPlanner(available_ram_bytes=8 * 1024**3).plan(
+        source,
+        target=Precision.Q8_0,
+        source_precision=Precision.F32,
+        tool_sha256="a" * 64,
+        estimated_memory_bytes=1024**2,
+        explicit_research_approval=True,
+    )
+    assert not plan.compatible
+    assert any("does not match" in reason for reason in plan.reasons)
+
+
+def test_execution_checks_actual_output_filesystem_space(tmp_path: Path, monkeypatch) -> None:
+    source = tmp_path / "source.gguf"
+    source.write_bytes(_f16_gguf())
+    tool = tmp_path / "quantize"
+    tool.write_text('#!/bin/sh\ncp "$1" "$2"\n')
+    tool.chmod(0o700)
+    digest = hashlib.sha256(tool.read_bytes()).hexdigest()
+    plan = QuantizationPlanner(available_ram_bytes=8 * 1024**3).plan(
+        source,
+        target=Precision.Q8_0,
+        source_precision=Precision.F16,
+        tool_sha256=digest,
+        expected_temporary_bytes=source.stat().st_size * 2,
+        estimated_memory_bytes=1024**2,
+        explicit_research_approval=True,
+    )
+    monkeypatch.setattr(
+        "adaptive_local.quantization.execution.shutil.disk_usage",
+        lambda _path: SimpleNamespace(free=0),
+    )
+    with pytest.raises(RuntimeError, match="temporary storage"):
+        execute_quantization(
+            source,
+            tmp_path / "candidate.gguf",
+            target=Precision.Q8_0,
+            quantize_tool=tool,
+            expected_tool_sha256=digest,
+            source_commit="a" * 40,
+            source_precision=Precision.F16,
+            approved=True,
+            plan=plan,
+            estimated_memory_bytes=1024**2,
+        )

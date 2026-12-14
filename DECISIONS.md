@@ -278,3 +278,17 @@ quantized candidate. This fails the evaluator suitability check before any
 promotion decision. The development PPL pilot and resource measurements are
 useful engineering evidence only; no quality-preserving quantization or
 automatic precision recommendation is authorized.
+
+## ADR-0035: final Phase 12 validation remains experimental-only
+
+Decision: retain the toolkit and bounded comparison evidence, but close Phase
+12 as **RESEARCH NO-GO**. The historical 100-task result remains intact; the
+new development protocol improves diagnosis but does not establish the frozen
+held-out acceptance gate. The 544-byte F16 reproducibility discrepancy remains
+documented. No candidate is verified, registered by default, published as
+model weights or used to start Phase 13.
+
+The execution path must require an external current plan, inspect GGUF
+precision metadata, check real output-filesystem space, reject zero memory
+estimates and negative decode rates, and clean all partial artifacts. The
+512 MiB reserve and fail-closed research boundary remain unchanged.

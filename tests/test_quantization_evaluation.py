@@ -34,3 +34,10 @@ def test_quality_gate_rejects_out_of_range_task_score() -> None:
     accepted, reasons = QualityGate().evaluate(baseline, metric("bad", 10.0, 1.1, 100, 10.0))
     assert not accepted
     assert "bounded" in " ".join(reasons)
+
+
+def test_quality_gate_rejects_negative_decode_throughput() -> None:
+    baseline = metric("f16", 10.0, 0.90, 100, 10.0)
+    accepted, reasons = QualityGate().evaluate(baseline, metric("bad", 10.0, 0.90, 100, -1.0))
+    assert not accepted
+    assert "resource metrics are invalid" in " ".join(reasons)

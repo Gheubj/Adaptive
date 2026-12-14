@@ -139,3 +139,39 @@ the result is **RESEARCH NO-GO**, not a quantization benefit claim.
 `scripts/run_phase12_confirmatory.py` provides a portable runner for repeating
 the same PPL and task measurements with caller-supplied paths. It publishes no
 artifacts and does not alter model registration.
+
+## Final bounded quality validation
+
+The final diagnostic preserved the historical 100-task result. Representative
+F16 responses showed verbose reasoning, intermediate-number extraction and
+missing terminal markers; the old runner also omitted `finish_reason`. A frozen
+development protocol now covers arithmetic, classification, short reading
+comprehension, instruction following, structured JSON and factual questions,
+with deterministic category scoring, context 2048 and a 256-token budget.
+
+| Candidate | Development score | Decode tok/s |
+|---|---:|---:|
+| F16 (`4e55be62…425dcc`) | 9/12 (75.0%) | 33.13 |
+| Q8_0 (`8a419949…954d86`) | 11/12 (91.7%) | 57.54 |
+| Q6_K (`e174ec5e…19af98`) | 10/12 (83.3%) | 57.14 |
+| Q5_K_M (`121032c2…d28495`) | 10/12 (83.3%) | 60.88 |
+| regenerated Q4_K_M (`9b9f460b…f21563`) | 10/12 (83.3%) | 62.38 |
+| official ready-made Q4 (`74a4da8c…d7a9db`) | 10/12 (83.3%) | 64.65 |
+
+The original local Hugging Face model, regenerated F16 and official Q4 answered
+the same small sanity prompts consistently; GGUF metadata reports
+`general.file_type=1`, tokenizer `gpt2` and the Qwen chat template. This is
+compatibility evidence, not a held-out acceptance claim. Two randomized paired
+CPU rounds (36 measurements, seed 12) recorded 95% intervals. Mean decode was
+F16 31.90±0.90, Q8 55.34±1.79, Q6 54.40±3.36, Q5 57.50±2.47, regenerated Q4
+60.54±1.15 and official Q4 59.24±2.35 tok/s. Mean end-to-end latency was
+1506.9±824.2, 841.3±451.8, 987.4±515.7, 897.7±454.9, 819.8±418.8 and
+637.6±328.7 ms in the same order. No candidate is promoted: the 544-byte F16
+history discrepancy remains unresolved and the original held-out gate is not
+replaced by development evidence. Final recommendation: **RESEARCH NO-GO /
+experimental-only**.
+
+The final engineering correction requires an external current plan, checks
+actual output-filesystem space, validates source precision from GGUF
+`general.file_type`, rejects zero memory estimates and negative decode rates,
+and closes and cleans temporary files on all failure paths.

@@ -173,3 +173,18 @@ real Linux CPU. The 100-task held-out scorer recorded F16 `3/100`, Q8/Q6/Q5/Q4
 within 1% relative to F16, but baseline competence was inadequate for a
 confirmatory quality claim. No candidate is promoted; raw evidence remains
 outside Git and Phase 12 is still RESEARCH NO-GO.
+
+## Phase 12 final bounded quality validation — RESEARCH NO-GO
+
+The old numeric-only evaluator was diagnosed without deleting its raw results.
+A frozen six-category development protocol and randomized paired CPU benchmark
+were executed on F16, Q8_0, Q6_K, Q5_K_M, regenerated Q4_K_M and official Q4.
+Scores were 75.0%, 91.7%, 83.3%, 83.3%, 83.3% and 83.3%; the benchmark has 36
+measurements with TTFT, TPOT, decode, end-to-end latency, RSS and uncertainty.
+The HF/F16/official-Q4 sanity comparison was successful, but the historical
+544-byte F16 provenance discrepancy remains. No held-out acceptance claim or
+candidate promotion is made. The completed toolkit remains experimental-only.
+
+Execution is now fail-closed for explicit plans, actual disk space, GGUF
+precision metadata, positive memory estimates, negative throughput and complete
+temporary cleanup. Raw outputs remain in `~/.adaptive/research/phase12`.
