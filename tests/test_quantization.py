@@ -14,6 +14,7 @@ from adaptive_local.quantization import (
 )
 from adaptive_local.quantization.capabilities import capability_registry
 from adaptive_local.quantization.execution import execute_quantization
+from adaptive_local.quantization.schemas import QuantizationPlan
 from adaptive_local.quantization.tools import discover_tool
 
 
@@ -156,6 +157,39 @@ def test_execution_requires_approval_and_never_replaces_existing_output(tmp_path
     )
     assert manifest.output_size_bytes == (tmp_path / "new.gguf").stat().st_size
     assert manifest_path.is_file()
+
+
+@pytest.mark.parametrize("alias", ["source.gguf", "new.gguf"])
+def test_execute_quantization_rejects_manifest_alias(tmp_path: Path, alias: str) -> None:
+    source = tmp_path / "source.gguf"
+    source.write_bytes(_f16_gguf())
+    with pytest.raises(ValueError, match="manifest cannot alias"):
+        execute_quantization(
+            source,
+            tmp_path / "new.gguf",
+            target=Precision.Q8_0,
+            quantize_tool=tmp_path / "unused-tool",
+            source_precision=Precision.F16,
+            approved=True,
+            plan=QuantizationPlan(
+                source=str(source),
+                source_sha256="a" * 64,
+                source_size_bytes=source.stat().st_size,
+                target=Precision.Q8_0.value,
+                artifact_format=ArtifactFormat.GGUF,
+                weight_precision=Precision.Q8_0,
+                activation_precision=Precision.F16,
+                kv_precision=Precision.F16,
+                tool_sha256="b" * 64,
+                evidence_confidence=SupportStatus.UNKNOWN,
+                calibration_required=False,
+                estimated_temporary_bytes=1,
+                estimated_runtime_memory_bytes=1,
+                compatible=True,
+                reasons=(),
+            ),
+            manifest_path=tmp_path / alias,
+        )
 
 
 def test_planner_rejects_zero_memory_estimate(tmp_path: Path) -> None:

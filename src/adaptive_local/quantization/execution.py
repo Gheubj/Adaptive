@@ -64,6 +64,11 @@ def execute_quantization(
         raise FileNotFoundError(source)
     if output.resolve() == source.resolve():
         raise ValueError("quantization output cannot replace the source artifact")
+    if manifest_path is not None and manifest_path.resolve() in {
+        source.resolve(),
+        output.resolve(),
+    }:
+        raise ValueError("quantization manifest cannot alias the source or output artifact")
     if output.exists():
         raise FileExistsError(f"refusing to replace existing artifact: {output}")
     if manifest_path is not None and manifest_path.exists():
