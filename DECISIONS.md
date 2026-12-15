@@ -310,3 +310,13 @@ not identify custom-kernel speedups. GPU correctness, strong-baseline
 comparison, autotuning and end-to-end GPU improvement therefore remain
 blocked pending a separately approved compatible runner. No Phase 4 profile or
 ordinary inference behavior is changed.
+
+## ADR-0037: preserve negative GPU pilot and bound optimization
+
+The first real Tesla T4 pilot passed correctness but did not accelerate the
+strong PyTorch baseline: RMSNorm measured 0.631–0.678x and fused residual
+RMSNorm 0.844–0.872x. These results remain permanent negative evidence.
+Optimization is limited to wrapper-versus-prevalidated-kernel attribution,
+equivalent residual-add semantics, profiler traces, bounded tuning and
+randomized paired validation. No candidate is promoted to dispatch, and
+model-level E2E is attempted only after a reproducible baseline improvement.

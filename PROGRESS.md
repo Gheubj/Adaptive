@@ -206,3 +206,13 @@ fail-closed reference-only registry are implemented. A real pinned-runtime
 profile completed 9 loopback requests (median 0.8338 s, p95 4.4352 s). GPU
 validation and hardware-counter attribution are blocked on this host; no
 acceleration claim is made.
+
+## Phase 13 first GPU pilot — 2026-12-15
+
+Owner-provided Tesla T4 evidence at source `572e8b65fef3cfa573f59c1ecb64b42dc2bfe75a`
+passed 30/30 correctness cases and unsupported-dimension rejection. The 300
+randomized pairs measured 0.631–0.678x RMSNorm and 0.844–0.872x fused residual
+RMSNorm speedup; no median improvement was found. Fallback, profiling,
+autotuning and model-level E2E remain NOT_TESTED. The negative result is
+preserved and the bounded optimization notebook is now prepared without
+enabling production dispatch.

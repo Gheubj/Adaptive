@@ -2,11 +2,30 @@
 
 ## Current status
 
-**In progress — CPU research infrastructure implemented; GPU gate BLOCKED.**
+**In progress — first GPU pilot complete; optimization remains experimental and no production acceleration is approved.**
 
 Phase 13 started from merged main `1542896b0ab45e09d42997836ad48ae09b50aea4`.
 The accepted Phase 12 quantization status remains SOFTWARE ACCEPTED /
 RESEARCH NO-GO / EXPERIMENTAL ONLY. No Phase 12 result is reinterpreted here.
+
+## First real GPU pilot — preserved negative result
+
+The pilot was executed on NVIDIA Tesla T4 (SM 7.5), CUDA 13.0, PyTorch 2.11.0
+and Triton 3.6.0 using source commit `572e8b65fef3cfa573f59c1ecb64b42dc2bfe75a`.
+Correctness passed 30/30 under the pilot tolerances, and unsupported hidden
+dimension rejection passed for both operations. The run contained 300
+randomized benchmark pairs. RMSNorm speedup was 0.631–0.678x and fused
+residual RMSNorm speedup was 0.844–0.872x; therefore no configuration showed
+a median improvement. Fallback, profiling, autotuning and model-level E2E
+were NOT_TESTED. These negative performance results are retained and no
+production acceleration or dispatch eligibility is claimed.
+
+The next bounded iteration separates public wrapper latency from prevalidated,
+preallocated kernel execution, records profiler traces where available,
+compares FP32 residual-add semantics with native add-plus-RMSNorm, and keeps
+development/validation shapes separate. Its executable protocol is
+`notebooks/phase13_gpu_optimization.ipynb`; its output archive is
+`phase13-gpu-optimization-results.zip`.
 
 ## Host and runtime evidence
 
