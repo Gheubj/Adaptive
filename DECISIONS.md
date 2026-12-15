@@ -292,3 +292,31 @@ The execution path must require an external current plan, inspect GGUF
 precision metadata, check real output-filesystem space, reject zero memory
 estimates and negative decode rates, and clean all partial artifacts. The
 512 MiB reserve and fail-closed research boundary remain unchanged.
+
+## ADR-0036: Phase 13 starts with reference-only kernels
+
+Phase 13 begins from merged Phase 12 main at
+`1542896b0ab45e09d42997836ad48ae09b50aea4`. The first candidates are RMSNorm
+and RoPE, with fused residual+RMSNorm retained as a related reference path.
+The repository includes correctness coverage for contiguous and strided inputs,
+invalid values and shapes, deterministic outputs, paired benchmark uncertainty
+and a fail-closed registry. These implementations are research infrastructure,
+not production dispatch.
+
+The current host has no CUDA, ROCm, Triton, TileLang, PyTorch or NumPy, and
+hardware-counter access is restricted. A real loopback profile of the pinned
+CPU runtime completed 9 requests (median 0.8338 s; p95 4.4352 s), but it does
+not identify custom-kernel speedups. GPU correctness, strong-baseline
+comparison, autotuning and end-to-end GPU improvement therefore remain
+blocked pending a separately approved compatible runner. No Phase 4 profile or
+ordinary inference behavior is changed.
+
+## ADR-0037: preserve negative GPU pilot and bound optimization
+
+The first real Tesla T4 pilot passed correctness but did not accelerate the
+strong PyTorch baseline: RMSNorm measured 0.631–0.678x and fused residual
+RMSNorm 0.844–0.872x. These results remain permanent negative evidence.
+Optimization is limited to wrapper-versus-prevalidated-kernel attribution,
+equivalent residual-add semantics, profiler traces, bounded tuning and
+randomized paired validation. No candidate is promoted to dispatch, and
+model-level E2E is attempted only after a reproducible baseline improvement.

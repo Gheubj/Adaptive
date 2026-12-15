@@ -190,3 +190,29 @@ precision metadata, positive memory estimates, negative throughput and complete
 temporary cleanup. The final local suite is `270 passed, 1 skipped`, coverage
 80%, with Ruff, formatting, packaging and clean-wheel installation passing.
 Raw outputs remain in `~/.adaptive/research/phase12`.
+
+## Phase 12 closure and Phase 13 start — 2026-12-15
+
+Phase 12 was merged into `main` as `1542896b0ab45e09d42997836ad48ae09b50aea4`.
+Its status is **SOFTWARE ACCEPTED / RESEARCH NO-GO / EXPERIMENTAL ONLY**; the
+512 MiB reserve, provenance requirements and negative quality evidence remain
+unchanged. Phase 8 and Phase 9 refs were verified unchanged.
+
+Phase 13 started on `codex/adaptive-phase13`. The host inventory found Linux
+x86_64/AMD Ryzen 5 PRO 6650U with `perf` installed, but no CUDA/ROCm/Triton/
+TileLang/PyTorch/NumPy. RMSNorm, fused residual+RMSNorm and RoPE reference
+operations, strided correctness tests, a paired benchmark harness and
+fail-closed reference-only registry are implemented. A real pinned-runtime
+profile completed 9 loopback requests (median 0.8338 s, p95 4.4352 s). GPU
+validation and hardware-counter attribution are blocked on this host; no
+acceleration claim is made.
+
+## Phase 13 first GPU pilot — 2026-12-15
+
+Owner-provided Tesla T4 evidence at source `572e8b65fef3cfa573f59c1ecb64b42dc2bfe75a`
+passed 30/30 correctness cases and unsupported-dimension rejection. The 300
+randomized pairs measured 0.631–0.678x RMSNorm and 0.844–0.872x fused residual
+RMSNorm speedup; no median improvement was found. Fallback, profiling,
+autotuning and model-level E2E remain NOT_TESTED. The negative result is
+preserved and the bounded optimization notebook is now prepared without
+enabling production dispatch.
