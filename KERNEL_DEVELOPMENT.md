@@ -25,6 +25,18 @@ reference operation. There is no Triton/CUDA dependency and no automatic
 dispatch. A future backend must provide exact architecture/shape/dtype/runtime
 evidence, correctness and fallback evidence before it can be considered.
 
+An optional Triton implementation is provided in
+`src/adaptive_local/kernel_research/triton_backend.py`. It accepts only
+contiguous CUDA tensors with matching FP32/FP16/BF16 inputs and raises clearly
+for unsupported environments or layouts. It is not imported by the ordinary
+Adaptive path.
+
+For a real GPU, run `notebooks/phase13_gpu_research.ipynb` in Kaggle or
+Google Colab. Set `ADAPTIVE_PHASE13_COMMIT` to the exact reviewed commit when
+needed. The notebook records environment, correctness, raw synchronized
+benchmark samples and a results archive; without a CUDA GPU it writes a
+truthful blocker file and stops.
+
 ## Measurement protocol
 
 Use `scripts/profile_phase13_cpu.py` against a loopback-only pinned runtime.

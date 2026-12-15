@@ -62,10 +62,37 @@ def test_benchmark_reports_uncertainty() -> None:
 
 
 def test_dispatch_evidence_is_exact_and_fail_closed() -> None:
-    key = DispatchKey("cpu-test", (1, 128), "f32", "llama.cpp", "a" * 64, "phase13-v1")
+    key = DispatchKey(
+        "cpu-test",
+        (1, 128),
+        "f32",
+        "contiguous",
+        "cpu",
+        "none",
+        "llama.cpp",
+        "a" * 64,
+        "phase13-v1",
+        (("python", "3.12"),),
+    )
     incomplete = KernelEvidence(key, "rmsnorm", True, True, 9, 1.2, None, True)
-    assert not eligible_for_reviewed_dispatch(incomplete)
+    assert not eligible_for_reviewed_dispatch(incomplete, key)
     complete = KernelEvidence(key, "rmsnorm", True, True, 9, 1.2, 1.05, True, approved=True)
-    assert eligible_for_reviewed_dispatch(complete)
+    assert eligible_for_reviewed_dispatch(complete, key)
+    slower = KernelEvidence(key, "rmsnorm", True, True, 9, 1.2, 0.99, True, approved=True)
+    assert not eligible_for_reviewed_dispatch(slower, key)
+    other_key = DispatchKey(
+        "cpu-test",
+        (1, 256),
+        "f32",
+        "contiguous",
+        "cpu",
+        "none",
+        "llama.cpp",
+        "a" * 64,
+        "phase13-v1",
+    )
+    assert not eligible_for_reviewed_dispatch(complete, other_key)
     with pytest.raises(ValueError):
-        DispatchKey("", (1,), "f32", "runtime", "a" * 64, "v1")
+        KernelEvidence(key, "rmsnorm", True, True, 9, float("nan"), 1.05, True)
+    with pytest.raises(ValueError):
+        DispatchKey("", (1,), "f32", "contiguous", "cpu", "none", "runtime", "a" * 64, "v1")

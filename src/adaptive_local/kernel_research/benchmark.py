@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import random
 import statistics
 import time
 from collections.abc import Callable
@@ -33,6 +34,7 @@ def benchmark_pair(
     *,
     warmup: int = 2,
     samples: int = 9,
+    seed: int = 0,
 ) -> tuple[BenchmarkSummary, BenchmarkSummary]:
     """Run paired measurements; correctness is checked separately by the caller."""
 
@@ -43,11 +45,13 @@ def benchmark_pair(
         candidate(*args)
     reference_times: list[float] = []
     candidate_times: list[float] = []
+    order = random.Random(seed)
     for _ in range(samples):
-        start = time.perf_counter()
-        reference(*args)
-        reference_times.append(time.perf_counter() - start)
-        start = time.perf_counter()
-        candidate(*args)
-        candidate_times.append(time.perf_counter() - start)
+        measurements = ((reference, reference_times), (candidate, candidate_times))
+        if order.randrange(2):
+            measurements = (measurements[1], measurements[0])
+        for operation, destination in measurements:
+            start = time.perf_counter()
+            operation(*args)
+            destination.append(time.perf_counter() - start)
     return _summary(reference_times), _summary(candidate_times)

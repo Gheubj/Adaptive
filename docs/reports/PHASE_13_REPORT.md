@@ -49,6 +49,10 @@ so no operation-level bottleneck percentage is claimed.
 - `DispatchKey` and `KernelEvidence`: exact architecture/shape/dtype/runtime
   binding with correctness, fallback, quality and end-to-end gates; incomplete
   or unapproved evidence cannot become eligible for reviewed dispatch.
+- `triton_backend`: optional real RMSNorm and fused residual+RMSNorm kernels
+  with explicit CUDA, dtype and contiguous-layout checks. GPU execution was not
+  available on the development host, so this code has not been claimed as
+  correctness- or performance-verified.
 - `tests/test_kernel_research.py`: deterministic outputs, invalid inputs,
   non-contiguous views, registry fallback and uncertainty reporting.
 
@@ -60,3 +64,9 @@ autotuning, hardware-counter attribution and end-to-end GPU improvement are
 **NOT TESTED / BLOCKED**, not simulated. CPU reference microbenchmarks are not
 an optimization GO. Runtime integration remains research-only until a real
 backend and exact dispatch evidence exist.
+
+The portable execution protocol is `notebooks/phase13_gpu_research.ipynb`.
+It checks GPU identity before execution, pins the source commit, separates
+warmup from synchronized timing, compares against native PyTorch, records raw
+observations and packages a results archive without model weights or private
+files. A no-GPU environment terminates with a blocker artifact.
