@@ -71,8 +71,14 @@ def rmsnorm(
     if block < x.shape[1] or block > 4096:
         raise ValueError("block_size must cover hidden dimension and be at most 4096")
     _rmsnorm[(x.shape[0],)](
-        x, weight, output, x.shape[1], epsilon, BLOCK=block,
-        num_warps=num_warps, num_stages=num_stages,
+        x,
+        weight,
+        output,
+        x.shape[1],
+        epsilon,
+        BLOCK=block,
+        num_warps=num_warps,
+        num_stages=num_stages,
     )
     return output
 
@@ -104,7 +110,14 @@ def fused_residual_rmsnorm(
     if block < x.shape[1] or block > 4096:
         raise ValueError("block_size must cover hidden dimension and be at most 4096")
     _fused[(x.shape[0],)](
-        x, residual, weight, output, x.shape[1], epsilon, BLOCK=block,
-        num_warps=num_warps, num_stages=num_stages,
+        x,
+        residual,
+        weight,
+        output,
+        x.shape[1],
+        epsilon,
+        BLOCK=block,
+        num_warps=num_warps,
+        num_stages=num_stages,
     )
     return output
