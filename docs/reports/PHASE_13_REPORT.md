@@ -46,6 +46,9 @@ so no operation-level bottleneck percentage is claimed.
   error summaries.
 - `kernel_registry`: reference-only descriptors and fail-closed safe fallback;
   no production dispatch or automatic optimization profile.
+- `DispatchKey` and `KernelEvidence`: exact architecture/shape/dtype/runtime
+  binding with correctness, fallback, quality and end-to-end gates; incomplete
+  or unapproved evidence cannot become eligible for reviewed dispatch.
 - `tests/test_kernel_research.py`: deterministic outputs, invalid inputs,
   non-contiguous views, registry fallback and uncertainty reporting.
 

@@ -5,8 +5,11 @@ import math
 import pytest
 
 from adaptive_local.kernel_research import (
+    DispatchKey,
+    KernelEvidence,
     VectorView,
     benchmark_pair,
+    eligible_for_reviewed_dispatch,
     fused_residual_rmsnorm,
     rmsnorm,
     rope,
@@ -56,3 +59,13 @@ def test_benchmark_reports_uncertainty() -> None:
     assert summary.samples == candidate.samples == 3
     assert summary.median_seconds >= 0
     assert candidate.standard_error_seconds >= 0
+
+
+def test_dispatch_evidence_is_exact_and_fail_closed() -> None:
+    key = DispatchKey("cpu-test", (1, 128), "f32", "llama.cpp", "a" * 64, "phase13-v1")
+    incomplete = KernelEvidence(key, "rmsnorm", True, True, 9, 1.2, None, True)
+    assert not eligible_for_reviewed_dispatch(incomplete)
+    complete = KernelEvidence(key, "rmsnorm", True, True, 9, 1.2, 1.05, True, approved=True)
+    assert eligible_for_reviewed_dispatch(complete)
+    with pytest.raises(ValueError):
+        DispatchKey("", (1,), "f32", "runtime", "a" * 64, "v1")
