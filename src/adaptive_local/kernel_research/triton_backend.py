@@ -54,17 +54,39 @@ if triton is not None:  # pragma: no cover - compiled only on a compatible GPU.
         tl.store(y_ptr + row * n_cols + offsets, added * scale * w, mask=mask)
 
 
-def rmsnorm(x: object, weight: object, *, epsilon: float = 1e-5):
+def rmsnorm(
+    x: object,
+    weight: object,
+    *,
+    epsilon: float = 1e-5,
+    block_size: int | None = None,
+    num_warps: int = 4,
+    num_stages: int = 2,
+):
     _validate(x, weight)
     if epsilon <= 0:
         raise ValueError("epsilon must be positive")
     output = torch.empty_like(x)
-    block = min(triton.next_power_of_2(x.shape[1]), 4096)
-    _rmsnorm[(x.shape[0],)](x, weight, output, x.shape[1], epsilon, BLOCK=block)
+    block = block_size or min(triton.next_power_of_2(x.shape[1]), 4096)
+    if block < x.shape[1] or block > 4096:
+        raise ValueError("block_size must cover hidden dimension and be at most 4096")
+    _rmsnorm[(x.shape[0],)](
+        x, weight, output, x.shape[1], epsilon, BLOCK=block,
+        num_warps=num_warps, num_stages=num_stages,
+    )
     return output
 
 
-def fused_residual_rmsnorm(x: object, residual: object, weight: object, *, epsilon: float = 1e-5):
+def fused_residual_rmsnorm(
+    x: object,
+    residual: object,
+    weight: object,
+    *,
+    epsilon: float = 1e-5,
+    block_size: int | None = None,
+    num_warps: int = 4,
+    num_stages: int = 2,
+):
     _validate(x, weight)
     if (
         not isinstance(residual, torch.Tensor)
@@ -78,6 +100,11 @@ def fused_residual_rmsnorm(x: object, residual: object, weight: object, *, epsil
     if epsilon <= 0:
         raise ValueError("epsilon must be positive")
     output = torch.empty_like(x)
-    block = min(triton.next_power_of_2(x.shape[1]), 4096)
-    _fused[(x.shape[0],)](x, residual, weight, output, x.shape[1], epsilon, BLOCK=block)
+    block = block_size or min(triton.next_power_of_2(x.shape[1]), 4096)
+    if block < x.shape[1] or block > 4096:
+        raise ValueError("block_size must cover hidden dimension and be at most 4096")
+    _fused[(x.shape[0],)](
+        x, residual, weight, output, x.shape[1], epsilon, BLOCK=block,
+        num_warps=num_warps, num_stages=num_stages,
+    )
     return output
