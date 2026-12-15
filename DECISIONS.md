@@ -227,3 +227,68 @@ return non-empty content. Existing configuration, registry, token and runtime ac
 are restored on verification failure. Existing thread count and resource policy are reused, with
 the 512 MiB safety reserve enforced. This is a bounded transactional safety fix, not a new
 configuration framework.
+
+## ADR-0031: Phase 12 starts with a conservative CPU GGUF pilot
+
+Decision: implement the quantization toolkit as an evidence-gated control-plane
+feature. Capability discovery is fail-closed; an executable is DETECTED until a
+real artifact is loaded and measured. The first conversion path is immutable
+Qwen2.5-0.5B FP16/BF16 source to GGUF through the pinned llama.cpp tools. The
+existing Q4 artifact is comparison-only and cannot be requantized.
+
+Quality gates are frozen before measurement: perplexity degradation ≤10%, held-
+out task score degradation ≤5 percentage points, valid artifact/load/integrity
+checks, and the 512 MiB safety reserve. Failed candidates remain research-only;
+registry changes are transactional and rollback-safe. No GPU, mixed-precision,
+AWQ, GPTQ, EXL3 or function-calling support is claimed by this pilot.
+
+## ADR-0032: Phase 12 pilot remains research-only after a failed quality gate
+
+Decision: retain the quantization pipeline and real conversion evidence, but do
+not verify or register the generated Q4_K_M profile. The pinned Qwen pilot
+loaded successfully and reduced storage/RSS, while perplexity degraded 5.38%
+within the proposed research limit. Its separate deterministic task score was
+0/4 versus 1/4 for the converted F16 baseline, exceeding the proposed
+five-percentage-point degradation limit. The roadmap completion gate therefore
+fails. No automatic precision change, published model weight, or Phase 13 work
+is authorized by this result.
+## ADR-0033: Phase 12 execution corrections remain fail-closed
+
+Decision: require an explicit current plan and approval before conversion. The
+plan binds the inspected GGUF source, declared source precision, trusted
+quantizer digest, pinned source commit and available resources while preserving
+the 512 MiB reserve. Existing model artifacts and manifests are never replaced;
+generated output and provenance are staged and published atomically. Invalid
+benchmark metrics cannot pass quality gates.
+
+The extended Q8/Q6/Q5 pilot remains unmeasured because its external F16 input
+artifact was absent. This is a reproducibility blocker, not a positive or
+negative quality result. The original Q4 candidate remains research-only.
+
+## ADR-0034: recovered Phase 12 matrix remains research-only
+
+Decision: retain the recovered immutable source and generated candidate matrix
+in the owner-local persistent research cache, never in Git. The regenerated F16
+digest differs from the historical digest by 544 bytes despite matching source,
+converter and tested dependency identities; both identities are recorded and
+the difference is not treated as equivalent provenance.
+
+The 100-example task evaluator produced only 3/100 for F16 and 2/100 for every
+quantized candidate. This fails the evaluator suitability check before any
+promotion decision. The development PPL pilot and resource measurements are
+useful engineering evidence only; no quality-preserving quantization or
+automatic precision recommendation is authorized.
+
+## ADR-0035: final Phase 12 validation remains experimental-only
+
+Decision: retain the toolkit and bounded comparison evidence, but close Phase
+12 as **RESEARCH NO-GO**. The historical 100-task result remains intact; the
+new development protocol improves diagnosis but does not establish the frozen
+held-out acceptance gate. The 544-byte F16 reproducibility discrepancy remains
+documented. No candidate is verified, registered by default, published as
+model weights or used to start Phase 13.
+
+The execution path must require an external current plan, inspect GGUF
+precision metadata, check real output-filesystem space, reject zero memory
+estimates and negative decode rates, and clean all partial artifacts. The
+512 MiB reserve and fail-closed research boundary remain unchanged.
